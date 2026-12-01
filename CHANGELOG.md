@@ -3,6 +3,14 @@
 All notable changes to Jarvis. Each release is compiled from the fragments in `changes/` by the
 `jarvis-release` skill. Versions follow `0.MINOR.PATCH` until the hub goes live (see docs/hub-build-plan.md §11).
 
+## 0.27.4 - Ready to download (2026-12-01)
+### Added
+- **A demo shortcut.** The installer adds **Jarvis Hub (demo)** to the Start menu and offers "Try the demo now" at the end, so anyone can try every screen with a made-up school day and no keys.
+- **Setup docs in the README:** which API keys Jarvis needs and which permissions to turn on for each, and the Windows permissions (microphone, power, Tailscale, Chrome).
+### Fixed
+- **The checks went red on every push.** The tests for Jarvis's tools need packages the check never installed; it installs them now.
+- **The installer build stopped before making the installer.** Its self-test opened the app in live mode and looked for the demo day; it opens the demo now, and tests for parts that aren't in the installer no longer block it.
+
 ## 0.27.3 - Speaks first (2026-11-23)
 ### Fixed
 - **About three seconds of silence before every answer.** The model was quietly thinking before each reply (around 300 to 430 hidden tokens for a two-sentence answer), because the newer model does that unless told not to. That was the "2.5 seconds for his first word" in the friction numbers, and it also cut some replies short. The quick brain now answers without that step.
