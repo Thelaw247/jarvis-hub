@@ -47,6 +47,48 @@ uv run python app.py --browser   # opens in an Edge app window instead
 
 Keys: `Ctrl+K` or `/` command bar · `1`–`5` tabs · `Esc` back · `?` all shortcuts.
 
+## Download
+
+Get **JarvisHub-Setup.exe** from the [latest release](https://github.com/Thelaw247/jarvis-hub/releases/latest) and run
+it. Python isn't needed. The installer isn't code-signed, so Windows SmartScreen may warn about an unknown publisher:
+choose **More info**, then **Run anyway**.
+
+To try it, open **Jarvis Hub (demo)** from the Start menu (or tick "Try the demo now" at the end of the install): a
+made-up school day where every screen works with **no account and no keys**. The plain **Jarvis Hub** shortcut is the
+real assistant, and shows "not set up" until jarvis-core is running (below).
+
+## Running the real Jarvis: keys and permissions
+
+The demo needs nothing. The real assistant also needs **jarvis-core** running on an always-on Windows laptop (see
+[`LAPTOP_B_SETUP.md`](LAPTOP_B_SETUP.md)) and the keys below. You paste them once in the hub under
+**Controls › Keys**, press **Check**, then **Make live**. They're kept only in that laptop's Windows Credential
+Manager; the hub only ever shows their last 4 characters.
+
+### API keys
+
+| Service | Needed? | What Jarvis uses it for | Where to get it | Permissions to turn on |
+| --- | --- | --- | --- | --- |
+| **Anthropic API** | Required | The thinking: understanding you and answering | [console.anthropic.com › API keys](https://console.anthropic.com/settings/keys) | A normal API key. The account needs API credit (pay as you go), separate from any chat subscription. |
+| **ElevenLabs** | Required for voice | Jarvis's speaking voice, and "cloud hearing" if you switch it on | [elevenlabs.io › API keys](https://elevenlabs.io/app/settings/api-keys) | If you restrict the key: **Text to Speech: Access** (required), **User: Read** (so the Keys page can check the key), and **Speech to Text: Access** only if you turn on cloud hearing. |
+| **ElevenLabs voice ID** | Required for voice | Which voice Jarvis speaks with | Copy it from any voice in your ElevenLabs voice library | Not a secret: paste it under **Controls › Keys › Voice** and press **Save**. |
+| **Composio** | Optional | Reading your Google Calendar ("what's my first class tomorrow?") | [platform.composio.dev](https://platform.composio.dev) | A project API key. The first time you ask about your calendar, Jarvis shows a **Connect Google Calendar** card; sign in with Google there. Jarvis only reads the calendar; it can't add, move or delete events. |
+| **Backup password (restic)** | Optional | Encrypting backups of Jarvis's memory | You choose it | Keep a copy somewhere safe: without it, backups can't be opened. |
+| **OpenWeather** | Optional (add from "Add a service") | Weather | [home.openweathermap.org › API keys](https://home.openweathermap.org/api_keys) | A free key is enough. |
+
+Canvas and other school sites need no key: Jarvis opens them in its own Chrome window and you sign in yourself, so
+your password is never typed or stored by Jarvis.
+
+### Windows permissions
+
+| Permission | Where | Why |
+| --- | --- | --- |
+| **Microphone** | Settings › Privacy & security › Microphone: turn on **Microphone access** and **Let desktop apps access your microphone** | So Jarvis can hear you. Nothing is sent until it hears "Hey Jarvis" or you hold **Right Ctrl** (push to talk). |
+| **Sound output** | Your default speakers or headphones | Jarvis's voice. Headphones let you interrupt him (`--barge-in`). |
+| **Never sleep when plugged in** (core laptop only) | Settings › System › Power | jarvis-core runs in the background and has to stay awake. |
+| **Tailscale** (two laptops only) | Install on both laptops, signed in to the same account | Lets the second laptop reach the core privately. Never use `tailscale funnel`: that would put Jarvis on the internet. |
+| **Google Chrome** | Installed normally | Jarvis's browser for Canvas and sign-ins. |
+| **No administrator password** | | The hub installer and the core setup don't need one (installing Tailscale or Chrome may). |
+
 ## Tests
 
 ```
