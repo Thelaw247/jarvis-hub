@@ -62,6 +62,10 @@ uv run python tools/screenshots.py # every screen, both themes, saved to screens
 
 The hub's look takes inspiration from Huw Prosser's Jarvis HUD; this project isn't affiliated with him.
 
+## Who made it
+
+Designed, directed and built by De Wet Luus, using AI-assisted development tools.
+
 ## Licence
 
 © 2026 De Wet Luus. All rights reserved. The code is public so people can see the work; it isn't licensed for
