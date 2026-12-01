@@ -30,15 +30,15 @@ jobs:
         run: python -m pip install ".[desktop]" pytest httpx jsonschema pyinstaller
 
       - name: Run the hub's tests
-        run: python -m pytest -q --ignore=tests/e2e --ignore=tests/core --ignore=tests/memory --ignore=tests/voice
+        run: python -m pytest -q --ignore=tests/e2e --ignore=tests/core --ignore=tests/memory --ignore=tests/voice --ignore=tests/tools
 
-      # jarvis-core isn't in the installer (it runs from the repo on Laptop B), so this never blocks a hub release;
-      # it shows how the core's tests do on Windows. CI (Linux) is where they must pass.
+      # jarvis-core and Jarvis's tools aren't in the installer (they run from the repo on Laptop B), so this never
+      # blocks a hub release; it shows how their tests do on Windows. CI (Linux) is where they must pass.
       - name: Run the core's tests on Windows (for information)
         continue-on-error: true
         run: |
-          python -m pip install ".[core]"
-          python -m pytest -q tests/core tests/memory tests/voice
+          python -m pip install ".[core,tools]"
+          python -m pytest -q tests/core tests/memory tests/voice tests/tools
 
       - name: Build the app folder
         run: >
@@ -51,7 +51,7 @@ jobs:
       - name: Check the built app starts and serves the hub
         shell: pwsh
         run: |
-          $app = Start-Process -FilePath "dist\JarvisHub\JarvisHub.exe" -ArgumentList "--no-window","--port","8765" -PassThru
+          $app = Start-Process -FilePath "dist\JarvisHub\JarvisHub.exe" -ArgumentList "--demo","--no-window","--port","8765" -PassThru
           $ok = $false
           foreach ($i in 1..40) {
             Start-Sleep -Milliseconds 500

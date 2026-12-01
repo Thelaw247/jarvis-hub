@@ -32,9 +32,11 @@ Source: "..\dist\JarvisHub\*"; DestDir: "{app}"; Flags: recursesubdirs ignorever
 
 [Icons]
 Name: "{autoprograms}\Jarvis Hub"; Filename: "{app}\JarvisHub.exe"
+Name: "{autoprograms}\Jarvis Hub (demo)"; Filename: "{app}\JarvisHub.exe"; Parameters: "--demo"
 Name: "{autoprograms}\Jarvis Hub (ambient screen)"; Filename: "{app}\JarvisHub.exe"; Parameters: "--ambient"
 Name: "{autoprograms}\Jarvis Hub (strip)"; Filename: "{app}\JarvisHub.exe"; Parameters: "--strip"
 Name: "{autodesktop}\Jarvis Hub"; Filename: "{app}\JarvisHub.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\JarvisHub.exe"; Description: "Open Jarvis Hub now"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\JarvisHub.exe"; Description: "Open Jarvis Hub now"; Flags: nowait postinstall skipifsilent unchecked
+Filename: "{app}\JarvisHub.exe"; Parameters: "--demo"; Description: "Try the demo now (made-up day, no keys needed)"; Flags: nowait postinstall skipifsilent

@@ -75,7 +75,7 @@ def test_only_allowed_folders_and_no_links(tmp_path):
 
 def test_word_and_slides_read_through_markitdown(tmp_path):
     pytest.importorskip("markitdown")
-    import docx  # python-docx comes with markitdown[docx]
+    docx = pytest.importorskip("docx")  # python-docx builds the test file; markitdown reads it without it
     d = docx.Document()
     d.add_heading("Lab report", 1)
     d.add_paragraph("The truss held 40 N.")
