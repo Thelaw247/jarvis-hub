@@ -51,7 +51,7 @@ jobs:
       - name: Check the built app starts and serves the hub
         shell: pwsh
         run: |
-          $app = Start-Process -FilePath "dist\JarvisHub\JarvisHub.exe" -ArgumentList "--no-window","--port","8765" -PassThru
+          $app = Start-Process -FilePath "dist\JarvisHub\JarvisHub.exe" -ArgumentList "--demo","--no-window","--port","8765" -PassThru
           $ok = $false
           foreach ($i in 1..40) {
             Start-Sleep -Milliseconds 500
