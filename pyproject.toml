@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "jarvis-hub"
-version = "0.27.4"   # the VERSION file is the source of truth; the release skill keeps this in step
+version = "0.27.5"   # the VERSION file is the source of truth; the release skill keeps this in step
 description = "Jarvis hub: the desktop app for a personal AI assistant, with a built-in demo"
 requires-python = ">=3.12"
 dependencies = [
