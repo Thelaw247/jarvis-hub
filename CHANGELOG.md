@@ -3,6 +3,10 @@
 All notable changes to Jarvis. Each release is compiled from the fragments in `changes/` by the
 `jarvis-release` skill. Versions follow `0.MINOR.PATCH` until the hub goes live (see docs/hub-build-plan.md §11).
 
+## 0.27.5 - Talks to you (2026-12-01)
+### Changed
+- **The hub speaks to whoever is using it.** The demo's made-up student is called Alex, so its greetings no longer use a real name, and the trust chart reads "Knows you". The README, package and service descriptions are written for anyone, and the README's demo commands include `--demo`.
+
 ## 0.27.4 - Ready to download (2026-12-01)
 ### Added
 - **A demo shortcut.** The installer adds **Jarvis Hub (demo)** to the Start menu and offers "Try the demo now" at the end, so anyone can try every screen with a made-up school day and no keys.

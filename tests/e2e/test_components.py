@@ -129,6 +129,7 @@ def test_command_bar_finds_his_work(hub):
     page = hub.scene("now-awake")
     page.keyboard.press("Control+k")
     page.keyboard.type("pps 7")
+    page.wait_for_function("document.querySelector('[role=option]')?.innerText.includes('PPS 7')")  # results update after typing
     rows = page.eval_on_selector_all("[role=option]", "n => n.map(e => e.innerText.replace(/\\s+/g, ' ').trim())")
     assert rows[0] == "PPS 7 · Q7 Open", rows
     assert any(r.startswith("GE 122 · PPS 7 · due Wed 8 pm") for r in rows), rows
@@ -136,6 +137,7 @@ def test_command_bar_finds_his_work(hub):
     page.wait_for_function("window.__jarvis.router.current.path === '/read/th-pps7'")
     page.keyboard.press("Control+k")
     page.keyboard.type("lab report")
+    page.wait_for_function("document.querySelector('[role=option]')?.innerText.trim().startsWith('Lab report')")
     rows = page.eval_on_selector_all("[role=option]", "n => n.map(e => e.innerText.replace(/\\s+/g, ' ').trim())")
     assert rows[0].startswith("Lab report 4 · Results"), rows
     assert hub.problems == []

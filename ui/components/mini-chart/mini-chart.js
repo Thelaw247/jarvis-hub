@@ -63,7 +63,7 @@ MiniChart.define("jv-mini-chart");
 const WEEK = [{ label: "Mon", value: 2.5 }, { label: "Tue", value: 3 }, { label: "Wed", value: 1.5 }, { label: "Thu", value: 2 }, { label: "Fri", value: 1 }];
 registerGallery("mini-chart", [
   { label: "Bars with a target", build: (s) => el("jv-mini-chart", { data: s.metrics.latency.map((l) => ({ label: l.stage.split(" ")[0], value: l.p95_ms })), target: 800 }, { heading: "Slowest replies, p95", unit: "ms" }) },
-  { label: "A trend (growth tone)", build: (s) => el("jv-mini-chart", { data: s.metrics.eval.map((e) => ({ label: e.week, value: e.score })) }, { heading: "Know De Wet score", type: "line", tone: "growth", unit: "%" }) },
+  { label: "A trend (growth tone)", build: (s) => el("jv-mini-chart", { data: s.metrics.eval.map((e) => ({ label: e.week, value: e.score })) }, { heading: "Knows you score", type: "line", tone: "growth", unit: "%" }) },
   { label: "A week, short (every bar kept)", build: () => { const c = el("jv-mini-chart", { data: WEEK }, { heading: "Study hours planned", unit: "h", tone: "growth" }); c.style.height = "150px"; return c; } },
   { label: "No numbers yet", build: () => el("jv-mini-chart", { data: [] }, { heading: "Spend" }) },
 ], { about: "One series, labelled directly, with the numbers behind it as a table. It fits the height it is given.", columns: "360px" });

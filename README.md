@@ -32,8 +32,8 @@ In active development (version in [`VERSION`](VERSION), history in [`CHANGELOG.m
 ships with a built-in **demo** that plays a realistic made-up school day, so every screen can be tried without
 an account or any keys.
 
-All demo data is invented: the people, places, rooms and course codes are placeholders. My real data never goes
-in git.
+All demo data is invented: the student (Alex), people, places, rooms and course codes are placeholders. No real
+person's data is in git.
 
 ## Try the demo
 
@@ -41,8 +41,8 @@ Needs Windows 10/11 and Python 3.12 or newer.
 
 ```
 uv sync --extra desktop --extra dev
-uv run python app.py             # native window, demo mode
-uv run python app.py --browser   # opens in an Edge app window instead
+uv run python app.py --demo             # native window, demo mode
+uv run python app.py --demo --browser   # opens in an Edge app window instead
 ```
 
 Keys: `Ctrl+K` or `/` command bar · `1`–`5` tabs · `Esc` back · `?` all shortcuts.

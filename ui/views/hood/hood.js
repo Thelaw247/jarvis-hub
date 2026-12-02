@@ -1,5 +1,5 @@
 // Under the hood (V06), off the main navigation (Controls › Under the hood): latency per stage, connectors,
-// spend, voice credits, the "Know De Wet" score trend, placement accuracy, backups, the weekly self-report.
+// spend, voice credits, the "Knows you" score trend, placement accuracy, backups, the weekly self-report.
 // Night HUD (N5b): an instrument panel. Each latency stage is a readout (p50 big in mono, tabular figures) over a
 // gauge (p50 fill, p95 tick, target line); connections show sync ages in mono with their health as shape + colour
 // + word. Green is allowed here and only here: it means a system is healthy.
@@ -58,7 +58,7 @@ class HoodView extends Jv {
         <jv-big-number label="Last backup" value="${m.backup?.last || "Not yet"}" sub="Restore test: ${m.backup?.restore_test || "not run yet"}"></jv-big-number>
       </div>`, "Safety")}
       <div class="jv-view__cols">
-        ${panel("h-know", "Know you", html`<jv-mini-chart id="eval" heading="“Know De Wet” score by week" type="line" unit="%" tone="growth"></jv-mini-chart>`, "Score trend")}
+        ${panel("h-know", "Know you", html`<jv-mini-chart id="eval" heading="“Knows you” score by week" type="line" unit="%" tone="growth"></jv-mini-chart>`, "Score trend")}
         ${panel("h-week", "This week", html`<div class="jv-hood__report">
           <div><h3 class="jv-label">Learned</h3><ul>${(m.self_report?.learned || []).slice(0, 3).map((x) => html`<li>${x}</li>`)}</ul></div>
           <div><h3 class="jv-label">Got wrong</h3><ul>${(m.self_report?.got_wrong || []).slice(0, 3).map((x) => html`<li>${x}</li>`)}</ul></div></div>`, "Self-report")}
