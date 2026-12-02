@@ -234,7 +234,7 @@ FILLER = ("basically", "actually,", "just so you know", "um", "uh,", "okay so", 
 DECLINE_MENTIONS = re.compile(r"not now|declin|ignor|said no|turned (?:it|that) down|earlier|again|last time you")
 SHALL = re.compile(r"\bShall I\b")
 GREETINGS = re.compile(r"^(?:Good )?(?:[Mm]orning|[Aa]fternoon|[Ee]vening|[Nn]ight)\b")
-GREETING_ONLY = re.compile(r"^(?:Good )?(?:Morning|Afternoon|Evening|night)(?:, [^.?]+)?\.$")  # "Evening." "Morning, De Wet."
+GREETING_ONLY = re.compile(r"^(?:Good )?(?:Morning|Afternoon|Evening|night)(?:, [^.?]+)?\.$")  # "Evening." "Morning, Alex."
 ANSWER_TYPES = frozenset({"morning", "wind_down", "status", "status_none", "status_progress", "status_systems"})
 # Time-of-day words written into a wording (not ones that come in with a slot, like "tonight at 8 pm" for a deadline)
 # must fit the clock: no "Good night." at 3:41 pm, no "tonight" before 6 pm, no "Morning." after noon.
@@ -330,7 +330,7 @@ def fill(template: str, values: dict[str, str]) -> str:
     return re.sub(r"\{(\w+)\}", one, template)
 
 
-def register_problems(text: str, *, address: str = "name", name: str = "De Wet") -> list[str]:
+def register_problems(text: str, *, address: str = "name", name: str = "Alex") -> list[str]:
     """Check one line against the register (§9.2). Returns what's wrong; empty means it's fine."""
     found = []
     low = text.lower()
@@ -488,7 +488,7 @@ class Voice:
     """Picks Jarvis's lines. One per hub (or per jarvis-core); keeps the rotation, greeting, "Shall I", address,
     humour and decline state. `rng` and the times passed in make it deterministic for tests and "Why?"."""
 
-    def __init__(self, *, name: str = "De Wet", address: str = "name", rng: random.Random | None = None) -> None:
+    def __init__(self, *, name: str = "Alex", address: str = "name", rng: random.Random | None = None) -> None:
         self.name, self.address = name, address  # address: "name" (default), "sir" (opt-in setting) or "none"
         self.rng = rng or random.Random(0)
         self.recent: dict[str, deque] = defaultdict(lambda: deque(maxlen=5))   # last 5 wordings per type

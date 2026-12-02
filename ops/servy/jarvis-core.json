@@ -1,7 +1,7 @@
 {
   "Name": "JarvisCore",
   "DisplayName": "Jarvis core",
-  "Description": "Jarvis back end on Laptop B (python -m jarvis.core). Runs as De Wet's own account so it can reach Credential Manager.",
+  "Description": "Jarvis back end on Laptop B (python -m jarvis.core). Runs as your own Windows account so it can reach Credential Manager.",
   "ExecutablePath": "%LOCALAPPDATA%\\JarvisCore\\venv\\Scripts\\python.exe",
   "StartupDirectory": "%JARVIS_REPO%",
   "Parameters": "-m jarvis.core",
