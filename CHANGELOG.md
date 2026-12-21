@@ -3,6 +3,11 @@
 All notable changes to Jarvis. Each release is compiled from the fragments in `changes/` by the
 `jarvis-release` skill. Versions follow `0.MINOR.PATCH` until the hub goes live (see docs/hub-build-plan.md §11).
 
+## 0.63.1 - Keeps listening (2026-12-21)
+### Fixed
+- The background listener no longer dies when the laptop runs low on memory. Its wake-word check copied 10 seconds of sound into a new list 12 times a second, and on 20 Dec at 5:47 pm, with the laptop out of memory, that copy failed and the listener stopped. Nothing heard "hey Jarvis" until you signed in the next morning. It now keeps only the fraction of a second it actually reads.
+- If the listener stops anyway, it's started again within a few minutes (by the program that keeps Jarvis core running), unless you quit it yourself from its icon.
+
 ## 0.63.0 - Comes when called (2026-12-21)
 ### Added
 - Jarvis answers his name. Say just "Jarvis" and you hear "Sir?", "Yes?" or "I'm here." at once, from his saved voice. Before, you got silence and he went back to sleep after 8 seconds.

@@ -84,3 +84,28 @@ def test_the_console_log_rolls_over(tmp_path):
     log.write_bytes(b"y" * 10)
     rc.roll(log, most=1000)
     assert log.exists()                              # small: left alone
+
+
+def test_the_watcher_starts_the_listener_again_unless_he_quit_it(tmp_path, monkeypatch):
+    """v0.63.1: on 20 Dec the listener died (MemoryError) and nothing heard "hey Jarvis" until the next sign-in."""
+    rc = load_run_core()
+    monkeypatch.setattr(rc, "ROOT", tmp_path)
+    (tmp_path / "logs").mkdir()
+    log = tmp_path / "logs" / "listener.log"
+    log.write_text("2026-12-20 17:47:02 stopped error=MemoryError why=\n", encoding="utf-8")
+    bat, started, state = tmp_path / "Jarvis listener.bat", [], {}
+    bat.write_text("@echo off\n")
+    go = lambda now, running=False, entry=lambda: bat: rc.keep_listener(state, now, entry=entry, running=running, start=started.append)  # noqa: E731
+    assert go(1000.0) is True and started == [bat] and "started_again" in log.read_text()
+    assert go(1100.0) is False                                   # not again within ten minutes
+    assert go(5000.0, running=True) is False                     # it's running
+    assert go(5000.0, entry=lambda: None) is False               # he doesn't use background listening
+    log.write_text("2026-12-21 09:00:00 quit\n", encoding="utf-8")
+    assert go(9000.0) is False and len(started) == 1             # he quit it himself
+
+
+def test_the_wake_word_keeps_only_the_sound_it_reads():
+    from jarvis.voice import wake
+
+    src = Path(wake.__file__).read_text(encoding="utf-8")
+    assert "deque(maxlen=CHUNK + 160 * 3)" in src and "deque(maxlen=16000 * 10)" not in src

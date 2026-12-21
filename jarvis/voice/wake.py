@@ -109,7 +109,10 @@ class HeyJarvisModel:
 
     def reset(self) -> None:
         np = self._np
-        self._raw: deque[int] = deque(maxlen=16000 * 10)
+        # v0.63.1: only the last chunk and its 30 ms of context are ever read. It held 10 s (160,000 numbers) and was
+        # copied into a fresh list 12 times a second; on 20 Dec, with the laptop out of memory, that copy is where the
+        # background listener died (MemoryError) and nothing heard "hey Jarvis" for the rest of the evening.
+        self._raw: deque[int] = deque(maxlen=CHUNK + 160 * 3)
         self._mels = np.ones((76, 32))
         noise = np.random.randint(-1000, 1000, 16000 * 4).astype(np.int16)   # openWakeWord's warm-up history
         mel = self._melspec(noise)
