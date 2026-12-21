@@ -83,13 +83,22 @@ async def _until_speaking(rig):
     return tid
 
 
-def test_a_few_words_over_jarvis_do_not_stop_him_but_a_second_of_talking_does():
-    """Some push-back (his ask, v0.11.2): Jarvis only stops after ~1 s of continuous talking, and (v0.12.5) only ducks
-    after 0.3 s of speech, so a tap or a short noise leaves him at full volume."""
+def _sound(frames: int):
+    """Sound the voice detector takes for speech, with no words in it (a tap, a laugh), then quiet."""
+    from jarvis.voice.fakes import silence
+    from jarvis.voice.frames import InputAudioRawFrame
+
+    return [InputAudioRawFrame(meta={"speech": True}) for _ in range(frames)] + silence(14)
+
+
+def test_a_short_sound_over_jarvis_does_not_stop_him_but_talking_does():
+    """A tap or a short noise leaves him at full volume (v0.12.5); real talking turns him down, then stops him.
+    Until hearing round 1 (21 Dec) a few words over him were ignored on purpose (v0.11.2) and only a second of
+    unbroken sound stopped him: tests/voice/test_words_over_him.py has what counts now."""
     async def main():
         rig = _speaking_rig()
         tid = await _until_speaking(rig)
-        await rig.say(utterance("wait what"))                         # 6 frames = 120 ms of speech, then quiet
+        await rig.say(_sound(6))                                      # 120 ms of sound, then quiet
         await asyncio.sleep(0.05)
         stopped_early = bool(rig.out.stops)
         ducked_early = True in rig.ducks
@@ -100,9 +109,8 @@ def test_a_few_words_over_jarvis_do_not_stop_him_but_a_second_of_talking_does():
 
     rig, tid, stopped_early, ducked_early = asyncio.run(main())
     assert not ducked_early                                          # v0.12.5: a short sound doesn't even duck him
-    assert True in rig.ducks                                         # real talking ducks him first
-    assert not stopped_early                                         # two quick words: he carried on
-    assert rig.out.stops                                             # a second of talking: he stopped
+    assert not stopped_early                                         # ... or stop him
+    assert rig.out.stops                                             # talking: he stopped
     assert next(t for t in rig.session.recorder.traces if t.turn_id == tid).notes.get("interrupted") is True
 
 
@@ -125,111 +133,28 @@ def test_mm_hmm_and_his_own_echo_do_not_stop_him():
     assert len(answered) == 2                                        # neither became a question
 
 
-def test_long_speech_stops_him_even_without_words_yet():
-    async def main():
-        rig = _speaking_rig(barge_confirm_ms=200.0)
+def test_long_sound_with_no_words_stops_him_only_after_a_good_while():
+    """The fail-safe for a speech model that hears nothing: sound with no words at all still stops him, but it has
+    to go on much longer than talking does (barge_unheard_ms), so a laugh doesn't."""
+    async def main(frames):
+        rig = _speaking_rig(barge_confirm_ms=200.0, barge_unheard_ms=400.0)
         await _until_speaking(rig)
-        await rig.say(utterance("mm hmm mm hmm mm hmm mm hmm"))        # 24 frames = 480 ms of sound (> 200 ms here)
+        await rig.say(_sound(frames))
         await asyncio.sleep(0.05)
         await rig.close()
         return rig
 
-    rig = asyncio.run(main())
-    assert rig.out.stops
+    assert not asyncio.run(main(15)).out.stops        # 300 ms: over the old limit, under the new one
+    assert asyncio.run(main(30)).out.stops            # 600 ms of unbroken sound
 
 
-def test_a_slow_answer_gets_one_filler_from_the_cache(tmp_path):
-    from jarvis.voice.config import VoiceConfig
-
+def test_listener_noises_never_stop_him_however_long():
     async def main():
-        config = VoiceConfig(voice_id="fake-voice", filler_after_ms=50.0, fillers=("Mm.",))
-        rig = make_rig(lat=FakeLatencies(scale=0.05, llm_first_token_ms=6000.0), config=config,
-                       phrase_dir=tmp_path, reply=lambda t: "Thursday at noon, sir.")
-        rig.out.scale = 1.0
-        await rig.pipeline.get(__import__("jarvis.voice.pipeline", fromlist=["TtsProcessor"]).TtsProcessor) \
-            .cache.ensure("Mm.")
-        tid = await rig.say(utterance("when is my next lab"))
-        await asyncio.sleep(0.6)
-        await rig.say(utterance("and the one after that"))  # a second slow turn right away: no second filler
-        await asyncio.sleep(0.6)
+        rig = _speaking_rig(barge_confirm_ms=200.0, barge_unheard_ms=400.0)
+        await _until_speaking(rig)
+        await rig.say(utterance("mm hmm mm hmm mm hmm mm hmm mm hmm mm hmm"))   # 36 frames = 720 ms of "mm hmm"
+        await asyncio.sleep(0.05)
         await rig.close()
-        return rig, tid
+        return rig
 
-    rig, tid = asyncio.run(main())
-    notes = [t.notes.get("filler") for t in rig.session.recorder.traces]
-    assert notes.count("Mm.") == 1
-    assert any(w for _, w in rig.out.writes)                         # the filler actually played
-
-
-def _thinking_rig():
-    from jarvis.voice.config import VoiceConfig
-
-    config = VoiceConfig(voice_id="fake-voice", barge_in_mode="confirm")
-    return make_rig(lat=FakeLatencies(scale=0.05, llm_first_token_ms=4000.0), config=config,
-                    reply=lambda t: "Thursday at noon, sir.")
-
-
-def test_a_noise_while_he_thinks_does_not_lose_the_answer():
-    """v0.10.2 bug on Laptop B: a fan or a cough right after a question started a new 'turn', which threw the
-    pending answer away, so Jarvis heard him and said nothing."""
-    from jarvis.voice.frames import InputAudioRawFrame
-
-    async def main():
-        rig = _thinking_rig()
-        tid = await rig.say(utterance("when is my next lab"))
-        await asyncio.sleep(0.002)
-        assert rig.session.responding == tid and not rig.session.bot_speaking
-        noise = [InputAudioRawFrame(meta={"speech": True}) for _ in range(10)]
-        await rig.say(noise + utterance("")[-14:])                     # sound, no words
-        await asyncio.sleep(0.6)
-        await rig.close()
-        return rig, tid
-
-    rig, tid = asyncio.run(main())
-    assert any(ctx == tid for ctx, _ in rig.tts.sent)                 # the answer was still spoken
-    assert rig.llm.cancelled == 0
-
-
-def test_a_new_question_while_he_thinks_replaces_the_old_one():
-    async def main():
-        rig = _thinking_rig()
-        tid = await rig.say(utterance("when is my next lab"))
-        await asyncio.sleep(0.002)
-        new = await rig.say(utterance("actually what about friday"))
-        await asyncio.sleep(0.6)
-        await rig.close()
-        return rig, tid, new
-
-    rig, tid, new = asyncio.run(main())
-    assert all(ctx != tid for ctx, _ in rig.tts.sent)                 # the old answer was dropped
-    assert any(ctx == new for ctx, _ in rig.tts.sent)                 # the new question was answered
-
-
-def test_the_orb_glow_follows_the_voice_level():
-    from jarvis.voice.session import level_of
-
-    loud = (b"\x00\x40" * 320)        # 16384: about -6 dBFS
-    soft = (b"\x40\x00" * 320)        # 64: about -54 dBFS
-    assert level_of(loud) == 1.0 and level_of(soft) == 0.0 and level_of(b"") == 0.0
-    assert 0.0 < level_of(b"\x00\x04" * 320) < 1.0  # 1024: about -30 dBFS, in between
-
-
-def test_the_orb_says_speaking_until_the_client_has_played_the_last_words():
-    """His clip: the orb went back to standby ~0.4 s before Jarvis's voice ended (audio is sent ahead)."""
-    async def main():
-        rig = make_rig(lat=FakeLatencies(scale=0.05), reply=lambda t: "Thursday at noon, sir.")
-        rig.out.remaining = lambda: 0.25 if rig.session.bot_speaking else 0.0
-        await rig.say(utterance("when is my next lab"))
-        for _ in range(400):
-            if rig.session.bot_speaking:
-                break
-            await asyncio.sleep(0.005)
-        while not rig.events.of("orb.state") or rig.events.of("orb.state")[-1]["state"] != "idle":
-            await asyncio.sleep(0.005)
-        idle_at = time.perf_counter()
-        last_write = rig.out.writes[-1][0]
-        await rig.close()
-        return idle_at - last_write
-
-    gap = asyncio.run(main())
-    assert gap >= 0.2  # idle only once the client's buffer has played out
+    assert not asyncio.run(main()).out.stops

@@ -10,6 +10,7 @@ Lists are cached for ten minutes per course, so repeat lookups are instant.
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 import time
 from collections.abc import Awaitable, Callable
@@ -29,6 +30,8 @@ KINDS = ("assignment", "announcement", "module_item", "page", "file", "discussio
 STOP = {"the", "a", "an", "for", "of", "in", "on", "to", "my", "and", "is", "what", "when", "where", "does", "do",
         "about", "with", "this", "that", "it", "be", "are", "find", "show", "me"}
 
+
+log = logging.getLogger("jarvis.canvas")
 
 class CanvasError(Exception):
     pass
@@ -146,6 +149,7 @@ class CanvasClient:
         self.clock = clock
         self._cache: dict[str, tuple[float, Any]] = {}
         self.needs_sign_in = False
+        self._him_at = -1e9
 
     # ------------------------------------------------------------------ GET only
     def _url(self, path: str) -> str:
@@ -158,13 +162,38 @@ class CanvasClient:
 
     async def get(self, path: str) -> Response:
         resp = await self.fetch(self._url(path))
-        if resp.status in (401, 403) or "/login" in (resp.url or ""):
+        if "/login" in (resp.url or "") or (resp.status in (401, 403) and not await self._still_him(resp)):
             self.needs_sign_in = True
             raise SignInNeeded("Canvas wants De Wet to sign in again (sign_in: canvas).")
+        if resp.status in (401, 403):   # signed in, but this part isn't his to see (a tab the course switched off)
+            raise CanvasError("Canvas doesn't let him see that part.")
         if resp.status >= 400:
             raise CanvasError(f"Canvas answered {resp.status} for that.")
         self.needs_sign_in = False
         return resp
+
+    async def _still_him(self, resp: Response) -> bool:
+        """A 401/403: is he signed out, or signed in and simply not allowed there? Before v0.29.1 both counted as
+        signed out, so one switched-off tab in one course made every search say "sign in" (Laptop A, 27 Nov: the
+        sign-in was kept at 14:06:46 and the search still refused 12 s later). Canvas says which in the answer
+        ("unauthenticated" against "unauthorized"); when it doesn't, ask it who he is, at most once a minute."""
+        body = (resp.body or b"")[:600].lower()
+        if b"unauthenticated" in body or b"user authorization required" in body:
+            him = False
+        elif b"unauthorized" in body or b"not authorized" in body:
+            him = True
+        elif self.clock() - self._him_at < 60.0:
+            him = True
+        else:
+            try:
+                who = await self.fetch(self.base + "/api/v1/users/self")
+                him = who.status == 200 and "/login" not in (who.url or "")
+            except Exception:  # noqa: BLE001 - no answer: treat as signed out, the sign-in tool sorts it out
+                him = False
+        if him:
+            self._him_at = self.clock()
+        log.info("canvas.refused", extra={"jv": {"status": resp.status, "state": "signed_in" if him else "signed_out"}})
+        return him
 
     async def get_json(self, path: str) -> Any:
         resp = await self.get(path)
@@ -358,10 +387,10 @@ class CanvasClient:
         if self.downloads is not None and f.get("url"):
             resp = await self.fetch(f["url"])
             if resp.status < 400 and resp.body:
-                self.downloads.mkdir(parents=True, exist_ok=True)
+                await asyncio.to_thread(self.downloads.mkdir, parents=True, exist_ok=True)
                 safe = re.sub(r"[^\w.\- ]", "_", f.get("filename") or f"file-{ident}")[:120]
                 path = self.downloads / f"canvas-{ident}-{safe}"
-                path.write_bytes(resp.body)
+                await asyncio.to_thread(path.write_bytes, resp.body)
                 item.file_path = path
         return item
 
@@ -386,9 +415,52 @@ def _ts(iso: str | None) -> float | None:
 
 def playwright_fetch(browser: Any) -> Fetch:
     """GETs through the Jarvis browser's own request context, so the session cookies go with them."""
+    kept = {"at": 0.0}
+
     async def fetch(url: str) -> Response:
         ctx = await browser.context()
         r = await ctx.request.get(url, headers={"Accept": "application/json+canvas-string-ids, application/json"},
                                   max_redirects=5, timeout=20_000)
+        refresh = getattr(browser, "refresh_kept", None)
+        if refresh is not None and r.status == 200 and "/login" not in (r.url or "") and time.monotonic() - kept["at"] > 600:
+            kept["at"] = time.monotonic()
+            await refresh()   # the session renews as it is used: keep the newest (jarvis/browser/session.py)
         return Response(r.status, dict(r.headers), await r.body(), r.url)
     return fetch
+
+
+KEY_REFUSED = ("Canvas refused the Canvas key saved in Controls, Keys (it was deleted or has expired). He needs a new one: "
+               "Canvas, Account, Settings, New access token; then Controls, Keys, Canvas.")
+
+
+def key_fetch(key: Callable[[], str | None], otherwise: Fetch, *, base: str = CANVAS, transport: Any = None) -> Fetch:
+    """GETs with his Canvas access key when one is saved (no browser, no sign-in to lose); the browser way otherwise.
+    The key only ever goes to Canvas itself: a redirect to another host (a file's download address) is followed
+    without it. T2."""
+    from urllib.parse import urlsplit  # noqa: PLC0415
+
+    import httpx  # noqa: PLC0415
+
+    home = urlsplit(base).hostname
+    client: list[Any] = []
+
+    async def fetch(url: str) -> Response:
+        token = key()
+        if not token:
+            return await otherwise(url)
+        if not client:
+            client.append(httpx.AsyncClient(timeout=20.0, follow_redirects=False, transport=transport))
+        for _ in range(6):
+            mine = urlsplit(url).hostname == home and url.startswith("https://")
+            headers = {"Accept": "application/json+canvas-string-ids, application/json", **({"Authorization": f"Bearer {token}"} if mine else {})}
+            r = await client[0].get(url, headers=headers)
+            if r.status_code in (301, 302, 303, 307, 308) and r.headers.get("location"):
+                url = str(r.url.join(r.headers["location"]))
+                continue
+            if mine and r.status_code == 401:
+                raise CanvasError(KEY_REFUSED)
+            return Response(r.status_code, dict(r.headers), r.content, str(r.url))
+        raise CanvasError("Canvas kept redirecting.")
+
+    return fetch
+

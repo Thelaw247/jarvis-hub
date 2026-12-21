@@ -293,7 +293,7 @@ def test_work_on_opens_the_questions_shows_the_deadline_and_never_leaves_the_fol
     said = ask("pps 7")
     assert [Path(p).name for p in opened] == ["Practice 7.pdf"]                    # the pdf, never the .bat beside it
     assert said == ("XX 101 · Practice 7 Opened on his laptop: Practice 7.pdf. "
-                    "Due tomorrow 8:00 pm on Crowdmark, about 90 minutes of work left.")
+                    "(For you, not to read out unless he asks: due tomorrow 8:00 pm on Crowdmark, about 90 minutes of work left.)")
     assert [(d["type"], d["ref"]) for _, d in shown] == [("countdown", "due-xx-101-ps7"), ("branch_card", "xx-101")]
     opened.clear()
     said = ask("xx 101 practice 6", here=False)                                    # he is at the other laptop
@@ -398,7 +398,7 @@ def test_a_course_with_no_syllabus_on_file_and_work_that_lives_online_can_still_
 
     said = asyncio.run(handler.run({"what": "XX 303 assignment 1"}, SimpleNamespace(classes=cc, here=True, publish=publish, show=publish))).content
     assert opened == ["https://canvas.example.edu/courses/1/assignments/2"]
-    assert "Opened on his laptop: its page in your browser." in said and "Due today 11:59 pm on WebAssign" in said
+    assert "Opened on his laptop: its page in your browser." in said and "It is due today 11:59 pm on WebAssign: within a day, so say so." in said
     said = asyncio.run(handler.run({"what": "XX 303 assignment 1"}, SimpleNamespace(classes=cc, here=False, publish=publish, show=publish))).content
     assert "It lives online and wasn't opened (the laptop he is at did not open it" in said and "https://canvas.example.edu" in said
 
@@ -497,7 +497,12 @@ def test_marking_work_done_takes_it_off_his_list_and_never_touches_the_list_file
     assert [d.key for d in cc.due(NOW)] == ["XX-101-PS7", "XX-202-Quiz"]
     asked = asyncio.run(mark.run({"what": "the mechanics problem set", "confirmed": False}, ctx)).content
     assert asked.startswith("Nothing has changed") and len(cc.due(NOW)) == 2          # only his word marks it
-    said = asyncio.run(mark.run({"what": "problem set 7 for mechanics", "confirmed": True}, ctx)).content
+    async def marked():
+        out = await mark.run({"what": "problem set 7 for mechanics", "confirmed": True}, ctx)
+        await asyncio.sleep(0.05)   # the hub redraw runs behind the answer since v0.41.0
+        return out
+
+    said = asyncio.run(marked()).content
     assert said.startswith("Marked as done on his list: XX 101 Problem set 7") and "nothing was submitted" in said
     assert [d.key for d in cc.due(NOW)] == ["XX-202-Quiz"] and redrawn == [1]
     assert (cc.root / "_Week Planner" / "homework.json").read_text(encoding="utf-8") == before
@@ -508,6 +513,46 @@ def test_marking_work_done_takes_it_off_his_list_and_never_touches_the_list_file
     assert back.startswith("Back on his list: XX 101 Problem set 7") and len(cc.due(NOW)) == 2
 
 
+def test_six_marks_at_once_all_land_and_none_waits_for_the_hub(cc):
+    """v0.41.0 (5 Dec on his laptop): six marks asked in one breath; each awaited a hub redraw, four ran past the
+    3 s limit and were reported as failed although written, and marks written at the same moment could wipe each
+    other. The redraw now runs behind, and done.json is changed one mark at a time."""
+    import json
+    import time
+
+    from jarvis.tools.mark_done import handler as mark
+    from jarvis.tools.registry import TIMEOUT_S, Registry
+
+    hw = cc.root / "_Week Planner" / "homework.json"
+    data = json.loads(hw.read_text(encoding="utf-8"))
+    rows = data["items"] if isinstance(data, dict) else data
+    first = dict(rows[0])
+    for i in range(1, 7):
+        rows.append({**first, "id": f"XX-101-Lab{i}", "key": f"XX-101-Lab{i}", "title": f"Lab {i} worksheet"})
+    hw.write_text(json.dumps(data), encoding="utf-8")
+    cc._cache.clear()   # noqa: SLF001
+    redraws = []
+
+    async def refresh():                       # a slow hub redraw, as on his OneDrive folders
+        redraws.append(1)
+        await asyncio.sleep(0.4)
+
+    ctx = SimpleNamespace(classes=cc, now=lambda: NOW, refresh=refresh)
+
+    async def six():
+        t0 = time.monotonic()
+        out = await asyncio.gather(*(mark.run({"what": f"lab {i} worksheet mechanics", "confirmed": True}, ctx) for i in range(1, 7)))
+        took = time.monotonic() - t0
+        await asyncio.sleep(1.0)               # let the redraws behind finish
+        return out, took
+
+    out, took = asyncio.run(six())
+    assert all(o.content.startswith("Marked as done on his list") for o in out)
+    assert took < 0.35 and 1 <= len(redraws) <= 2                         # nobody waited for a redraw; two at most ran
+    assert {f"XX-101-Lab{i}" for i in range(1, 7)} <= set(cc.done())      # every mark is in the file
+    assert Registry().get("mark_done").speed == "fast" and TIMEOUT_S["fast"] >= 20
+
+
 def test_two_matches_ask_which_unless_he_said_all(cc):
     from jarvis.tools.mark_done import handler as mark
 
@@ -516,3 +561,21 @@ def test_two_matches_ask_which_unless_he_said_all(cc):
         asyncio.run(mark.run({"what": "my circuits work", "confirmed": True}, ctx))
     asyncio.run(mark.run({"what": "my circuits work", "all": True, "confirmed": True}, ctx))
     assert [d.key for d in cc.due(NOW, 90)] == ["XX-101-PS7"]
+
+
+def test_the_packages_are_installed_once_not_on_every_start():
+    """v0.33.1: markitdown (tools) and pipecat (voice) each want a different onnxruntime, so every start swapped it
+    twice and printed two red pip errors (his screenshots, 28 Nov). One marker, written only when all is checked."""
+    root = Path(__file__).resolve().parents[2]
+    voice = (root / "setup-voice.bat").read_bytes().decode("ascii")
+    tools = (root / "setup-tools.bat").read_bytes().decode("ascii")
+    repair = (root / "Repair Jarvis setup.bat").read_bytes().decode("ascii")
+    marker = r'"%VENV%\jarvis-deps-1.ok"'
+    for text in (voice, tools, repair):
+        assert "\r\n" in text and "\n" not in text.replace("\r\n", "")
+    assert voice.count(f"if exist {marker} goto :") == 2 and voice.count("pip install") == 2 and f"echo ok> {marker}" not in voice
+    for skip, label in (("goto :packages_done", "\r\n:packages_done\r\n"), ("goto :wake_packages_done", "\r\n:wake_packages_done\r\n")):
+        assert voice.index(skip) < voice.index("pip install", voice.index(skip)) < voice.index(label)
+    assert tools.index(f"if exist {marker} goto :installed") < tools.index("pip install") < tools.index("\r\n:installed\r\n")
+    assert tools.index("jarvis.tools.check --browser") < tools.index(f"echo ok> {marker}") < tools.index("api/restart")
+    assert f"del {marker}" in repair and 'call "Run Jarvis on this laptop.bat"' in repair

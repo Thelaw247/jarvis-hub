@@ -15,7 +15,7 @@ def runner(agent=None, browser=None):
     async def publish(t, d):
         events.append((t, d))
 
-    async def announce(text):
+    async def announce(text, context=None):
         said.append(text)
     r = TaskRunner(Path("/tmp/jarvis-test"), Registry(), lambda origin="task": ToolContext(root=Path("."),
                    browser=browser, origin=origin), keyed=None, publish=publish, announce=announce, agent=agent)
@@ -40,10 +40,37 @@ def test_research_starts_at_once_and_reports_back():
     assert said == ["Student Plus is cheapest at $9 a month."]                 # short, spoken
     kinds = [e[0] for e in events]
     assert kinds[0] == "task.updated" and "window.push" in kinds              # on screen too
+    # v0.46.0: its own window from the first second, and the result lands in that same window, larger
+    pushes = [d for typ, d in events if typ == "window.push"]
+    assert kinds[1] == "window.push" and [w["type"] for w in pushes] == ["agent_task", "agent_task"]
+    assert {w["id"] for w in pushes} == {f"w-{t.id}"} and all(w["ref"] == t.id for w in pushes)
+    assert [w["size"] for w in pushes] == ["2x2", "3x2"]
+    last = [d["task"] for typ, d in events if typ == "task.updated"][-1]
+    assert last["transcript"][0]["text"].startswith("Student Plus") and last["state"] == "done"
     from tests.test_contracts import validator
     for typ, data in events:
         if typ == "task.updated":
             assert list(validator("agent_task").iter_errors(data["task"])) == []
+        if typ == "window.push":
+            assert list(validator("window").iter_errors(data)) == []
+
+
+def test_steps_read_as_what_it_is_doing_and_the_newest_is_marked_as_now():
+    """12 Dec: a research ran where he could not see it, and its steps said "WebSearch", "WebFetch"."""
+    from jarvis.tasks.runner import Task, step_label
+
+    assert step_label("WebSearch", {"query": "soft flex  park snowboards\nSaskatoon"}) == "Searching: soft flex park snowboards Saskatoon"
+    assert step_label("WebFetch", {"url": "https://www.outtabounds.ca/collections/snowboards?page=2"}) == "Reading: outtabounds.ca"
+    assert step_label("Read", {"file_path": "C:\\Jarvis\\skills\\week-planner\\SKILL.md"}) == "Reading: SKILL.md"
+    assert step_label("Grep", {"pattern": "lab 7"}) == "Looking for: lab 7" and step_label("TodoWrite", {}) == "Planning the steps"
+    assert step_label("mcp__jarvis__where_is", {"what": "pps8"}) == "Where is"       # his own tools: the name, no details
+    assert step_label("ToolSearch", {"query": "x"}) is None and step_label("WebSearch", None) == "Searching the web"
+    task = Task(id="t", kind="research", goal="g", args={}, cap_usd=0.3)
+    task.steps += ["Searching: a", "Reading: b.ca", "Searching: " + "x" * 200]
+    steps = task.contract()["steps"]
+    assert [s["state"] for s in steps] == ["done", "done", "now"] and len(steps[-1]["label"]) == 80
+    task.state = "done"
+    assert [s["state"] for s in task.contract()["steps"]] == ["done", "done", "done"]
 
 
 def test_a_failed_or_slow_task_says_so_plainly():

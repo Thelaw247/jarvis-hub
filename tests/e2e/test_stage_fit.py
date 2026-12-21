@@ -52,7 +52,7 @@ def test_the_dial_label_is_short_and_never_cut(hub):
     page = hub.scene("shell")
     words = page.evaluate("""import('/components/day-dial/day-dial.js').then((d) => [
         ['Review GE 122 lecture 21', 'block', 'Your desk'], ['GE 122 lecture 21 · Frames', 'class', 'ENGR 1A10'],
-        ['CHEM 142 lab 4', 'lab', 'Thorvaldson 173'], ['PPS 7 · questions 7 to 12', 'block', 'Your desk'],
+        ['CHEM 142 lab 4', 'lab', 'Thorvaldson 130'], ['PPS 7 · questions 7 to 12', 'block', 'Your desk'],
         ['Lunch with Sam and the whole study squad', 'own']]
       .map(([title, kind, where]) => d.dialModel([{ id: 'x', kind, title, where, state: 'next', start: '2026-11-16T16:00:00', end: '2026-11-16T17:00:00' }], '2026-11-16T15:40:00').next.label))""")
     assert words == ["4:00 · GE 122 review", "4:00 · GE 122 · ENGR 1A10", "4:00 · CHEM 142 lab", "4:00 · PPS 7", "4:00 · Lunch with Sam"]

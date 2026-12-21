@@ -24,3 +24,6 @@ jv-view-controls { display: block; }
 :root[data-theme="night"] .jv-controls__list li { padding: 4px 0; border-bottom: 1px solid var(--rule); }
 :root[data-theme="night"] .jv-controls__list li:last-child { border-bottom: 0; }
 :root[data-theme="night"] .jv-controls__list .jv-muted { color: var(--text-2); }
+
+/* v0.49.0: the second-screen row: two buttons, each with its "in browser" link */
+.jv-controls__pair { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; justify-content: flex-end; }

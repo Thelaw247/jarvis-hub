@@ -22,7 +22,7 @@ export function initials(name) {
   return (words[0][0] + words[words.length - 1][0]).toUpperCase();
 }
 
-/** "GE 122" → ["GE", "122"], "CHEM 142" → ["CHEM", "142"], "ENGR 1A10" → ["ENGR", "1B71"], "Jarvis" → ["JA", ""]. */
+/** "GE 122" → ["GE", "122"], "CHEM 142" → ["CHEM", "142"], "ENGR 1A10" → ["ENGR", "1A10"], "Jarvis" → ["JA", ""]. */
 export function monogram(code) {
   const m = String(code || "").trim().match(/^([A-Za-z]{2,5})\s*-?\s*(\d[0-9A-Za-z]*)$/);
   return m ? [m[1].toUpperCase(), m[2].toUpperCase()] : [initials(code), ""];

@@ -31,7 +31,7 @@ def test_the_day_runs_from_home_through_his_rooms_in_time_order():
     assert [(s["ref"], s["place"]) for s in data["stops"]] == [
         ("d-math", "arts"), ("d-ge", "engineering"), ("d-chem", "thorvaldson"), ("d-review", "maple")]
     lab = next(s for s in data["stops"] if s["ref"] == "d-chem")
-    assert (lab["where"], lab["start"]) == ("Thorvaldson 173", "13:30")
+    assert (lab["where"], lab["start"]) == ("Thorvaldson 130", "13:30")
     # a stop with no room (the review at his desk) takes the place the fixture names
     assert next(s for s in data["stops"] if s["ref"] == "d-review")["where"] == "Maple Hall"
 
@@ -63,7 +63,7 @@ def test_asking_where_the_lab_is_opens_the_map_and_says_where():
     assert hub.act("ask", "jarvis", {"text": "Show me where my lab is"}) == {"ok": True}
     window = next(w for w in hub.state["windows"] if w["id"] == WINDOW_ID)
     assert window["type"] == "map" and window["data"]["focus"] == "d-chem" and window.get("pushed")
-    assert hub.state["caption"]["text"] == "CHEM 142 lab 4 is in Thorvaldson 173."
+    assert hub.state["caption"]["text"] == "CHEM 142 lab 4 is in Thorvaldson 130."
 
 
 def test_other_asks_still_get_the_demo_answer():

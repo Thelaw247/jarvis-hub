@@ -142,6 +142,7 @@ def plain_now_card(ctx: Any, now: datetime) -> tuple[dict[str, Any], str]:
     lines += [f"Today: {x}" for x in ctx.today[:12]] + [f"Due: {x}" for x in ctx.due[:6]] + [f"Note: {x}" for x in ctx.notes[:2]]
     lines += list(getattr(ctx, "names", [])[:2])
     lines += [f"Remember: {x}" for x in getattr(ctx, "prefs", [])[:8]]
+    lines += [f"Known: {x}" for x in getattr(ctx, "known", [])[:80]]     # v0.61.0: what he told you, dated
     return card, "\n".join(lines)
 
 
@@ -248,18 +249,24 @@ class HubFeed:
     async def refresh_day(self) -> None:
         now = self.clock()
         cc = self.classes
-        items = day_items(cc, self.events, now)
-        due = cc.due(now) if cc is not None else []
-        age = cc.homework_age_days(now) if cc is not None else None
+
+        def read() -> tuple:
+            # his class folders are on OneDrive: read in a thread. On 4 Dec this froze the whole core (and his
+            # voice with it) for 13 s, from one slow folder check on the main loop.
+            return (day_items(cc, self.events, now), cc.due(now) if cc is not None else [],
+                    cc.homework_age_days(now) if cc is not None else None, cc.names() if cc is not None else None)
+
+        items, due, age, names = await asyncio.to_thread(read)
         note = f"the homework list is {age} days old, so newer work may be missing" if age is not None and age >= cls.STALE_HOMEWORK_DAYS else None
         ctx = now_context(items, due, now, note=note)
         if cc is not None:
-            ctx.names = cc.names()        # "the Engineering Building", "mechanics": plain words for the codes (v0.21.0)
+            ctx.names = names             # "the Engineering Building", "mechanics": plain words for the codes (v0.21.0)
         if self.memory is not None:   # how he wants things done rides in every prompt (v0.20.0)
             with contextlib.suppress(Exception):
                 ctx.prefs = list(await self.memory.standing())
+                ctx.known = list(await self.memory.known())
         # memory rebuilds the card (a database write) only when his day actually changed, not every 30 seconds
-        sig = json.dumps([ctx.events, ctx.today, ctx.due, ctx.flag, ctx.notes, ctx.prefs, ctx.names, now.hour // 6], sort_keys=True, default=str)
+        sig = json.dumps([ctx.events, ctx.today, ctx.due, ctx.flag, ctx.notes, ctx.prefs, getattr(ctx, 'known', []), ctx.names, now.hour // 6], sort_keys=True, default=str)
         if sig != self._ctx_sig or self._card is None:
             card = text = None
             if self.memory is not None:
@@ -326,11 +333,41 @@ class HubFeed:
             root = "you"
             extra.append(({"id": root, "parent": None, "name": "You", "glyph": "DW", "kind": "root", "status": "active", "tier": 1}, None))
         if self.classes is not None:
-            extra += course_branches(self.classes, now, have, root)
+            # v0.50.0: his courses are in memory now (jarvis/reach/records.py files his timetable and syllabi there),
+            # so a course is no longer "one memory doesn't hold". Memory's branch keeps its facts; the live parts
+            # (next classes, what is due, how busy) still come from his class files, laid over it.
+            live = await asyncio.to_thread(course_branches, self.classes, now, set(), root)   # OneDrive stats: 1.7 s on the loop (27 Nov)
+            held = {b["id"]: b for b in tree["branches"]}
+            for b, card in live:
+                mine = held.get(b["id"])
+                if mine is None:
+                    extra.append((b, card))
+                elif b.get("kind") == "leaf":
+                    mine.update({k: b[k] for k in ("counts", "activity", "due", "summary") if b.get(k) not in (None, "")})
+                    if card:
+                        tree["cards"][b["id"]] = {**tree["cards"].get(b["id"], {"branch_id": b["id"]}),
+                                                  **{k: card[k] for k in ("status", "next", "due") if k in card}}
+        said: list[dict] = []   # what those branches say in words: facts on them (a card's key_facts are fact ids)
+        with contextlib.suppress(Exception):   # v0.37.0: the rest of his life, from <root>/data/life.json
+            from jarvis.reach import lifemap  # noqa: PLC0415
+
+            extra += await asyncio.to_thread(lifemap.branches, self.root, have | {b["id"] for b, _ in extra}, root)
+            said += await asyncio.to_thread(lifemap.facts, self.root, have)
+        with contextlib.suppress(Exception):   # v0.39.0: Computer, the live index of his files
+            from jarvis.reach import index as file_index  # noqa: PLC0415
+            from jarvis.reach import lifemap  # noqa: PLC0415
+
+            idx = file_index.current()
+            if idx is not None and idx.walked:
+                extra += await asyncio.to_thread(file_index.branches, idx, have | {b["id"] for b, _ in extra}, root,
+                                                 lifemap.load(self.root), now)
+                said += await asyncio.to_thread(file_index.facts, idx, lifemap.load(self.root), now)
         for b in tree["branches"]:
             self._send(f"b:{b['id']}", "branch.updated", {"branch": b, **({"card": tree["cards"][b["id"]]} if b["id"] in tree["cards"] else {})})
         for b, card in extra:
             self._send(f"b:{b['id']}", "branch.updated", {"branch": b, **({"card": card} if card else {})})
+        for f in said:
+            self._send(f"f:{f['id']}", "fact.updated", {"fact": f})
         for f in tree["facts"]:
             self._send(f"f:{f['id']}", "fact.updated", {"fact": f})   # the reducer's shape (a bare fact raised KeyError every minute on Laptop B)
 

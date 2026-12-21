@@ -258,3 +258,90 @@ def test_download_fetches_the_three_models_once(tmp_path, monkeypatch):
     assert asked == [wake.RELEASE + f for f in wake.FILES]
     wake.download(tmp_path)
     assert len(asked) == 3            # already there: not fetched again
+
+
+# ---- v0.38.0: how a conversation ends -----------------------------------------------------------------------------
+def test_awake_and_quiet_shows_as_listening_and_still_goes_back_to_sleep():
+    """The fault of 29 Nov: awake, the core's orb is "listening"; that counted as busy, so the window never slept."""
+    clock = Clock()
+    g = Gate("wake", follow_up_s=8.0, clock=clock)
+    g.wake()
+    g.core("listening")          # what the core sends the moment it hears the window woke
+    clock.t += 8.1
+    assert g.tick() == [{"type": "listen", "on": False}] and not g.sending
+
+
+def test_a_long_question_keeps_it_awake_because_the_core_says_a_turn_is_open():
+    clock = Clock()
+    g = Gate("wake", follow_up_s=8.0, clock=clock)
+    g.wake()
+    g.core("listening")
+    g.turn(True)                 # he started talking
+    clock.t += 40
+    assert g.tick() == [] and g.sending
+    g.core("thinking"); g.core("speaking"); g.turn(False); g.core("listening")
+    clock.t += 7.9
+    assert g.tick() == []
+    clock.t += 0.2
+    assert g.tick() == [{"type": "listen", "on": False}]
+
+
+def test_sound_that_got_no_answer_does_not_renew_the_window():
+    clock = Clock()
+    g = Gate("wake", follow_up_s=8.0, clock=clock)
+    g.wake()
+    clock.t += 5
+    g.turn(True)                 # the room: a voice, a video
+    clock.t += 2
+    assert g.tick() == []        # while it lasts, nothing ends
+    g.turn(False)                # ... and nobody answered it
+    clock.t += 0.9
+    assert g.tick() == []        # 5 s + 0.9 s of quiet so far
+    clock.t += 0.3
+    assert g.tick() == [{"type": "listen", "on": False}]   # the 8 s were not started again
+
+
+def test_the_core_sets_how_long_it_lingers():
+    clock = Clock()
+    g = Gate("wake", follow_up_s=8.0, clock=clock)
+    g.wake(); g.turn(True); g.linger(0.6)          # "that's all": the sign-off, then the mic is let go
+    g.core("speaking"); g.core("listening"); g.turn(False)
+    clock.t += 0.7
+    assert g.tick() == [{"type": "listen", "on": False}]
+    g.wake(); g.turn(True); g.linger(20)           # Jarvis asked him something: he may be thinking
+    g.core("speaking"); g.core("listening"); g.turn(False)
+    clock.t += 19
+    assert g.tick() == []
+    clock.t += 1.1
+    assert g.tick() == [{"type": "listen", "on": False}]
+    g.wake()
+    clock.t += 8.1                                  # a fresh wake is back to the usual length
+    assert g.tick() == [{"type": "listen", "on": False}]
+    g.linger("nonsense"); g.linger(9999)
+    assert g._limit == 60.0
+
+
+def test_closings_are_heard_by_the_router_and_nothing_else_is():
+    from datetime import datetime
+
+    from jarvis.voice.router_t0 import CLOSE_S, PRECLOSE_S, RouterT0
+
+    asked = {"on": False}
+    r = RouterT0(now=lambda: datetime(2026, 11, 29, 19, 0), asked=lambda: asked["on"])
+    for said in ("That's all.", "Okay, that's all, thanks Jarvis.", "Thanks, that's it.", "We're done here.",
+                 "Hey Jarvis, that'll be all for tonight", "see you later"):
+        res = r.route(said)
+        assert res is not None and res.intent == "close" and res.reply == "Good evening, sir.", said
+        assert res.command.name == "linger" and res.command.args["s"] == CLOSE_S and not res.safe_on_partial
+    assert r.route("Goodnight, Jarvis").reply == "Good night, sir."
+    assert RouterT0(now=lambda: datetime(2026, 11, 29, 10, 0)).route("that's all").reply == "Very good, sir."
+    for said in ("thanks", "Perfect, thank you.", "Cool.", "Okay.", "Thank you, Jarvis."):
+        res = r.route(said)
+        assert res is not None and res.intent == "preclose" and res.reply is None and res.command.args["s"] == PRECLOSE_S, said
+    for said in ("That's it.", "yes thanks", "no thanks", "okay and what about friday",
+                 "that's all I needed for the lab report", "thanks for that, now the next one"):
+        assert r.route(said) is None, said
+    asked["on"] = True            # Jarvis just asked him something: "okay" is his answer, not a goodbye
+    assert r.route("Okay.") is None and r.route("perfect") is None
+    assert r.route("that's all").intent == "close"     # an outright closing still closes
+    assert RouterT0().route("okay") is None            # a router that isn't told never guesses

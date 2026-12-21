@@ -27,6 +27,7 @@ should_show_stage() decides.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import shutil
@@ -61,6 +62,8 @@ if sys.stdout is None or sys.stderr is None:
     print(f"Jarvis Hub starting (Python {sys.version.split()[0]})", flush=True)
 
 from jarvis_hub import settings as S
+
+_T0 = time.perf_counter()   # v0.50.1: how long each step of opening takes goes in voice-host.log (times only)
 
 TITLE = S.APP_NAME
 STAGE_TITLE = f"{TITLE} Stage"
@@ -128,8 +131,18 @@ class LocalHub:
             return
 
 
-def page_url(base: str, mode: str) -> str:
+def _mark(what: str) -> None:
+    """One timing line in voice-host.log, so a slow open shows where the time went (v0.50.1). Never raises."""
+    with contextlib.suppress(Exception):
+        from jarvis_hub.voicehost import note
+
+        note(f"hub: {what} {time.perf_counter() - _T0:.1f} s after the hub began")
+
+
+def page_url(base: str, mode: str, woke: bool = False) -> str:
     query = {"full": "", "ambient": "?size=ambient", "strip": "?size=strip", "stage": "?window=stage#/stage"}[mode]
+    if woke and mode == "full":
+        query = "?woke=1"   # he said the name: the page goes straight to the orb, no start-up lines (v0.50.1)
     return f"{base.rstrip('/')}/{query}"
 
 
@@ -183,6 +196,7 @@ class StageApi:
         self._showing = False
         self._last: dict = {}  # the hub window's last report
         self._lock = threading.Lock()
+        self._hidden = False   # v0.63.0: a warm hub starts hidden and comes up on his name
 
     def _attach(self, hub, stage) -> None:
         self._w.hub, self._w.stage = hub, stage
@@ -256,6 +270,36 @@ class StageApi:
         except Exception as err:  # noqa: BLE001
             print(f"Couldn't bring the hub to the front ({err}).", flush=True)
             return False
+
+
+    def _show_warm(self, place=None) -> bool:
+        """A warm hub (started hidden by the background listener): on screen now, on the monitor he isn't working on.
+        Python only (not for the page). Does nothing to a hub that is already showing. → whether it came up."""
+        hub = self._w.hub
+        if hub is None or not self._hidden:
+            return False
+        try:
+            if place:
+                with contextlib.suppress(Exception):
+                    hub.move(place["x"], place["y"])
+            hub.show()
+            hub.restore()
+            _bring_to_front(hub)
+            self._hidden = False
+            _mark("shown on his name")
+            return True
+        except Exception as err:  # noqa: BLE001
+            print(f"Couldn't show the hub ({err}).", flush=True)
+            return False
+
+    def _quit_if_hidden(self) -> bool:
+        """Background listening was switched off: a hub nobody can see stops (and with it its microphone)."""
+        hub = self._w.hub
+        if hub is None or not self._hidden:
+            return False
+        with contextlib.suppress(Exception):
+            hub.destroy()
+        return True
 
 
 def _bring_to_front(window) -> None:
@@ -339,9 +383,58 @@ def _set_window_icon(title: str = TITLE) -> None:
         pass
 
 
-def run_native(url: str, mode: str, stage: dict | None = None) -> bool:
+def pointer() -> tuple[int, int] | None:
+    """Where the mouse pointer is (Windows), in the same coordinates as the monitors. None elsewhere."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        point = wintypes.POINT()
+        if ctypes.windll.user32.GetCursorPos(ctypes.byref(point)):
+            return point.x, point.y
+    except Exception:  # noqa: BLE001 - not Windows, or no desktop: the hub opens where it always did
+        pass
+    return None
+
+
+def free_screen(screens: list, point: tuple[int, int] | None, index: int | None = None):
+    """The monitor he is not using (v0.40.0, his ask of 29 Nov: "the hub opens on the monitor, or whichever screen I
+    am not currently using"). The one he is using is the one the mouse pointer is on; of the others, the biggest.
+    `index` (--screen, JARVIS_HUB_SCREEN) names one outright. → the screen, or None when there is only one, or the
+    pointer can't be placed: then Windows puts the hub where it always did."""
+    screens = list(screens or [])
+    if index is not None and 0 <= index < len(screens):
+        return screens[index]
+    if len(screens) < 2 or point is None:
+        return None
+
+    def holds(s) -> bool:
+        return s.x <= point[0] < s.x + s.width and s.y <= point[1] < s.y + s.height
+
+    others = [s for s in screens if not holds(s)]
+    if not others or len(others) == len(screens):
+        return None
+    return max(others, key=lambda s: s.width * s.height)
+
+
+def placed(screen, width: int, height: int) -> dict:
+    """The hub's size and corner so that it sits in the middle of `screen` ({} for no screen)."""
+    if screen is None:
+        return {}
+    width, height = min(width, int(screen.width * 0.94)), min(height, int(screen.height * 0.9))
+    return {"x": int(screen.x + (screen.width - width) / 2), "y": int(screen.y + (screen.height - height) / 2),
+            "width": width, "height": height}
+
+
+def hub_screen_index() -> int | None:
+    raw = os.environ.get("JARVIS_HUB_SCREEN", "")
+    return int(raw) if raw.isdigit() else None
+
+
+def run_native(url: str, mode: str, stage: dict | None = None, hidden: bool = False, api: StageApi | None = None) -> bool:
     """Open the native window (WebView2), and the hidden Stage beside it unless `stage` is None
-    (`{"base": hub address, "device": "A"|"B", "screen": index or None}`). Returns False if it could not start."""
+    (`{"base": hub address, "device": "A"|"B", "screen": index or None}`). Returns False if it could not start.
+    `hidden` (v0.63.0, --warm): the hub window is made hidden and comes up on his name (StageApi._show_warm)."""
     try:
         import webview
     except Exception as err:  # noqa: BLE001
@@ -350,12 +443,20 @@ def run_native(url: str, mode: str, stage: dict | None = None) -> bool:
     try:
         allow_autoplay()
         width, height = SIZES["strip" if mode == "strip" else "full"]
-        api = StageApi(stage["device"] if stage else "B")
-        window = webview.create_window(
-            TITLE, url=url, width=width, height=height, js_api=api,
-            min_size=(320, 90), background_color=CANVAS["night"], text_select=True,
-            fullscreen=(mode == "ambient"), on_top=(mode == "strip"), frameless=False,
-        )
+        api = api or StageApi(stage["device"] if stage else "B")
+        spot: dict = {"width": width, "height": height}
+        if mode == "full":   # the ordinary hub window: on the monitor he isn't working on, when there are two
+            with contextlib.suppress(Exception):
+                spot.update(placed(free_screen(getattr(webview, "screens", []), pointer(), hub_screen_index()), width, height))
+        common = dict(url=url, js_api=api, min_size=(320, 90), background_color=CANVAS["night"], text_select=True,
+                      fullscreen=(mode == "ambient"), on_top=(mode == "strip"), frameless=False)
+        if hidden:
+            common["hidden"] = True
+            api._hidden = True
+        try:
+            window = webview.create_window(TITLE, **common, **spot)
+        except Exception:  # noqa: BLE001 - a corner this pywebview won't take: open where it always did
+            window = webview.create_window(TITLE, **common, width=width, height=height)
         window.events.shown += lambda *a: _set_window_icon()
         holder = bool(stage) and saved_stage(stage["base"]) != "window"  # one window: the second only holds what he pulls out
         stage_window = create_stage(webview, stage["base"], api, stage.get("screen"), holder=holder) if stage else None
@@ -384,6 +485,8 @@ def run_native(url: str, mode: str, stage: dict | None = None) -> bool:
             stage_window.events.closing += stage_closing
         from jarvis_hub import webframes  # web windows: frame refusing sites, the hub's own profile (R1)
 
+        with contextlib.suppress(Exception):   # v0.50.1: when the page is on his screen, for the timing lines
+            window.events.loaded += lambda *_a: _mark("its page is on screen")
         webframes.start(webview, [window, stage_window], [url])
         return True
     except Exception as err:  # noqa: BLE001
@@ -434,7 +537,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--stage-screen", type=int, metavar="N", default=_env_int("JARVIS_STAGE_SCREEN"),
                         help="the monitor the Stage fills (0, 1, ...; default: the primary one)")
     parser.add_argument("--no-stage", action="store_true", help="don't make the Stage window")
+    parser.add_argument("--screen", type=int, default=None,
+                        help="the monitor the hub opens on (0, 1, ...; default: the one the mouse isn't on); env JARVIS_HUB_SCREEN")
+    parser.add_argument("--woke", action="store_true",
+                        help='started by the background listener on "hey Jarvis": the voice starts awake')
+    parser.add_argument("--warm", action="store_true",
+                        help="started hidden by the background listener, so his name only has to show it (v0.63.0)")
     args = parser.parse_args(argv)
+    if args.screen is not None:
+        os.environ["JARVIS_HUB_SCREEN"] = str(args.screen)
     if args.hub and args.demo:
         parser.error("Choose --demo or --hub URL, not both.")
     if args.hub and not args.hub.startswith(("http://", "https://")):
@@ -455,24 +566,58 @@ def main(argv: list[str] | None = None) -> int:
             os.environ["JARVIS_DEMO_CLOCK"] = "fixture"
         else:
             os.environ.setdefault("JARVIS_DEMO_CLOCK", "real")
-        local = LocalHub(args.port)
-        local.start()
-        base = local.url
+        mark = None
         if os.environ.get("JARVIS_HUB_MODE") != "demo" and not args.no_window:
-            # one icon (v0.15.0): the hub runs this laptop's voice itself, hidden (jarvis_hub/voicehost.py)
+            # one icon (v0.15.0): the hub runs this laptop's voice itself, hidden (jarvis_hub/voicehost.py).
+            # v0.50.1: started FIRST, before the hub's own server and window. On 14 Dec, "hey Jarvis" to Jarvis
+            # hearing him took 6 s: 4 s of the hub getting itself up before it even started the voice (2 s more).
+            # The voice needs nothing from the hub's server, so the two now start side by side.
             from jarvis_hub.voicehost import VoiceHost
 
-            voice = VoiceHost(Path(__file__).resolve().parent)
-            local.server.config.app.state.voicehost = voice
+            held = False
+            with contextlib.suppress(Exception):   # the background listener stays off the mic while this is held
+                from jarvis.voice import presence
+
+                mark = presence.hold(presence.HUB, on_word=_on_word)
+                if mark is None and os.environ.get("JARVIS_HUB_AGAIN"):   # restarting on new code: the old one is going
+                    for _ in range(25):
+                        time.sleep(0.2)
+                        mark = presence.hold(presence.HUB, on_word=_on_word)
+                        if mark is not None:
+                            break
+                held = mark is None
+            if held:
+                # v0.63.0: a hub is already running here (warm, or just behind other windows). Show that one
+                # instead of starting a second, which would fight it for the voice.
+                presence.ask(presence.HUB, "show")
+                print("Jarvis Hub is already running: brought it to the screen.", flush=True)
+                return 0
+            voice = VoiceHost(Path(__file__).resolve().parent, woke=args.woke, on_woke=lambda: _on_word("woke"))
+            MARK["mark"] = mark
             threading.Thread(target=voice.start, name="jarvis-voice-start", daemon=True).start()
-    url = page_url(base, mode)
+            _mark("asked for the voice")
+        local = LocalHub(args.port)
+        if mark is not None:
+            local.mark = mark
+        local.start()
+        base = local.url
+        if voice is not None:
+            _mark("its server is up")
+            local.server.config.app.state.voicehost = voice
+    url = page_url(base, mode, woke=args.woke or args.warm)   # warm: no start-up lines played to nobody
     print(f"Jarvis Hub is running at {url}", flush=True)
+    if local and not args.no_window and not args.browser and os.environ.get("JARVIS_HUB_MODE") != "demo":
+        # v0.50.0: new code in the folder: start again by itself at a quiet moment (jarvis_hub/selfupdate.py)
+        from jarvis_hub import selfupdate
+
+        selfupdate.watch(Path(__file__).resolve().parent, base, _start_again)
 
     try:
         if args.no_window:
             while True:
                 time.sleep(3600)
-        elif args.browser or not run_native(url, mode, None if args.no_stage else {"base": base, "device": device, "screen": args.stage_screen}):
+        elif args.browser or not run_native(url, mode, None if args.no_stage else {"base": base, "device": device, "screen": args.stage_screen},
+                                            hidden=args.warm and mode == "full", api=API.setdefault("api", StageApi(device))):
             open_app_window(url, mode)
             if local:
                 local.wait_until_closed()
@@ -483,12 +628,60 @@ def main(argv: list[str] | None = None) -> int:
             voice.stop()
         if local:
             local.stop()
+        if MARK.get("mark") is not None:   # let go before a restart on new code starts the next hub
+            with contextlib.suppress(Exception):
+                MARK.pop("mark").close()
     return 0
+
+
+AGAIN = {"go": False}
+API: dict = {}    # the hub window's StageApi, for words from the mark and the voice program (v0.63.0)
+MARK: dict = {}
+
+
+def _on_word(word: str) -> None:
+    """A word for this hub: "show" (the listener heard his name, the icon's Open Jarvis, the desktop shortcut) or
+    "woke" (its own voice window heard his name) brings a warm, hidden hub up; "quit-if-hidden" stops it."""
+    api = API.get("api")
+    if api is None:
+        return
+    if word in ("show", "woke"):
+        place = None
+        with contextlib.suppress(Exception):
+            import webview
+
+            width, height = SIZES["full"]
+            place = placed(free_screen(getattr(webview, "screens", []), pointer(), hub_screen_index()), width, height) or None
+        if not api._show_warm(place) and word == "show":
+            api.focus_hub()   # already showing, just behind his other windows: bring it forward
+    elif word == "quit-if-hidden":
+        api._quit_if_hidden()
+
+
+def _start_again() -> None:
+    """Close the hub's windows; the lines under main() then start it again on the new code."""
+    AGAIN["go"] = True
+    try:
+        import webview
+
+        for window in list(webview.windows):
+            window.destroy()
+    except Exception:  # noqa: BLE001 - no window to close: the next start of the hub has the new code anyway
+        AGAIN["go"] = False
+
+
+def again_command(argv: list[str]) -> list[str]:
+    """How to start this hub again: the same way, but not "just woken" (he did not say the name this time)."""
+    return [sys.executable, str(Path(__file__).resolve()), *[a for a in argv if a != "--woke"]]
 
 
 if __name__ == "__main__":
     try:
         code = main()
+        if AGAIN["go"]:
+            subprocess.Popen(again_command(sys.argv[1:]), cwd=str(Path(__file__).resolve().parent),  # noqa: S603
+                             env={**os.environ, "JARVIS_HUB_AGAIN": "1"},
+                             creationflags=getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except SystemExit as stop:
         code = stop.code
     except Exception:  # noqa: BLE001 - leave a trace in the log, then stop

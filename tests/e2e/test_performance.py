@@ -158,7 +158,7 @@ def test_nothing_moves_on_the_strip(hub):
 
 
 def test_reduced_motion_holds_a_still_orb_with_its_word(hub):
-    for scene, word in (("orb-speaking", "Speaking"), ("orb-thinking", "Thinking"), ("orb-muted", "Muted"), ("orb-alert-crit", "Critical")):
+    for scene, word in (("orb-speaking", "Speaking"), ("orb-thinking", "Thinking"), ("orb-muted", "Muted"), ("orb-alert-crit", "Problem")):
         page = hub.scene(scene, theme="night")
         assert page.evaluate("document.documentElement.hasAttribute('data-still')")
         assert running(page, "jv-orb") == [], scene

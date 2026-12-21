@@ -7,7 +7,7 @@ A picture of a thing **with its big label** (HUD v2 §5). `.thumb = { src, kind,
 - The box has a fixed aspect ratio (from `ratio`, else the thumb's kind: slide/video/design 16:9, page 4:3 top crop,
   course/person square), so nothing shifts when the picture arrives. Images load lazily and decode async.
 - No picture, or it fails to load: a course monogram ("GE" over "122"), initials for people ("ST"), or a big
-  room code ("ENGR" over "1B71"). Helpers `initials(name)` and `monogram(code)` are exported.
+  room code ("ENGR" over "1A10"). Helpers `initials(name)` and `monogram(code)` are exported.
 - `size="small"`: 48 px (80 × 45 wide, 64 × 48 page), no label overlay, for beside a label.
 
 Pictures come from `GET /api/thumb/<key>.webp` (`jarvis_hub/thumbs.py`). The made-up demo pictures live in

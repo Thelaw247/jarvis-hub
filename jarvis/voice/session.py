@@ -58,6 +58,7 @@ class VoiceSession:
         self.events = events
         self._ids = itertools.count(1)
         self.user_turn: str | None = None       # the turn he is speaking now
+        self.finalizing: str | None = None      # a turn he has finished speaking whose words are still being written out
         self.responding: str | None = None      # the turn Jarvis is answering now
         self.bot_speaking = False
         self.muted = False
@@ -83,7 +84,11 @@ class VoiceSession:
         self.client_levels_at = -1e9             # when the voice window last sent its own meter (set_levels)
         self.addressed = False                   # this turn came after "hey Jarvis" or the talk key: meant for him
         self.attentive = False                   # the voice window is awake and waiting for him to speak
+        self._busy_told = False                  # what the voice window was last told about a turn being open
+        self.on_busy: Any = None                 # async (bool): the service passes it on to the voice window
+        self.asked = False                       # Jarvis's last reply ended with a question (an "okay" then answers it)
         self.lag_ms = 0.0                        # how far behind real time the input side is running
+        self.cut_turn: str | None = None         # his turn that cut Jarvis off ("wait" alone then gets no reply)
         self.debug: Any = None                   # an opt-in conversation recorder (voice/diagnose.py); None = off
 
     def set_duck(self, on: bool) -> None:
@@ -160,6 +165,7 @@ class VoiceSession:
         Idle (and muted) wait IDLE_HOLD_S and are sent only if still true: a turn that ends and another that starts
         a moment later never shows as close-then-open. Everything else shows at once (feedback <= 100 ms)."""
         state = state or self.orb_state()
+        await self._say_busy()
         if state in ("idle", "muted"):
             if self.shown == state or (self._idle_task is not None and not self._idle_task.done()):
                 return
@@ -172,6 +178,16 @@ class VoiceSession:
             self.shown = state
             await self.emit("orb.state", {"state": state})
 
+    async def _say_busy(self) -> None:
+        """Tell the voice window when a turn opens and closes (v0.38.0). The orb can't: awake and quiet shows as
+        "listening", the same as him talking, so the window never knew the conversation had gone quiet."""
+        busy = self.user_turn is not None or self.responding is not None or self.bot_speaking
+        if busy != self._busy_told:
+            self._busy_told = busy
+            if self.on_busy is not None:
+                with contextlib.suppress(Exception):   # the window being gone must never stop a turn
+                    await self.on_busy(busy)
+
     async def _settle(self) -> None:
         try:
             await asyncio.sleep(IDLE_HOLD_S * self.orb_time_scale)
@@ -179,6 +195,7 @@ class VoiceSession:
             return
         self._idle_task = None
         state = self.orb_state()
+        await self._say_busy()
         if state != self.shown:
             self.shown = state
             await self.emit("orb.state", {"state": state})
@@ -198,6 +215,7 @@ class VoiceSession:
         if barge is None or self.responding != barge["turn"]:
             return None
         self.barge_ins.append((self.clock() - barge["t0"]) * 1000.0)
+        self.cut_turn = self.user_turn   # the words that cut Jarvis off belong to this turn (None: it has just ended)
         return barge["turn"]
 
     def new_turn(self) -> str:
@@ -233,6 +251,9 @@ class VoiceSession:
         ev = self._done.get(turn_id)
         if ev is not None:
             ev.set()
+        with contextlib.suppress(RuntimeError):   # no loop (a plain test): nothing to tell
+            # every way a turn can end tells the voice window, also the ones that never touch the orb again
+            self._busy_task = asyncio.get_running_loop().create_task(self._say_busy())
 
     async def wait_turn(self, turn_id: str, timeout: float = 10.0) -> None:
         ev = self._done.setdefault(turn_id, asyncio.Event())
@@ -245,4 +266,4 @@ class VoiceSession:
         try:
             await self.events.publish(type, data)
         except Exception:  # the hub being down must never stop Jarvis talking
-            log.warning("event publish failed", extra={"type": type})
+            log.warning("voice.event_publish_failed", extra={"kind": type})

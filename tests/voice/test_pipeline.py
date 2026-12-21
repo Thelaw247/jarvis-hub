@@ -45,7 +45,7 @@ def test_scripted_conversation_end_to_end(contract):
 
     # what Jarvis said: the LLM answer (two chunks), the time, the timer
     said = [text for _, text in rig.tts.sent]
-    assert said[:2] == ["Thursday at noon, in Engineering 1B71.", "You have two left."]
+    assert said[:2] == ["Thursday at noon, in Engineering 1A10.", "You have two left."]
     assert "It's 4:12." in said and "5 minutes, starting now." in said
     # the LLM was asked twice (two chat turns), with the persona cached and the history carried
     assert len(rig.llm.requests) >= 2
@@ -195,3 +195,27 @@ def test_a_broken_voice_service_shows_the_answer_instead_of_hanging():
     assert shown and "Twenty to nine" in shown[-1][1]["text"]
     assert [e for e in rig.events.events if e[0] == "orb.state"][-1][1]["state"] == "idle"
     assert rig.session.responding is None
+
+
+def test_a_closing_gets_one_line_and_tells_the_window_to_let_go():
+    """v0.38.0: "that's all" is answered with one short line and a linger of well under a second; a thank-you gets
+    silence. The window is told when each turn opens and closes, so it knows when the talking has stopped."""
+    async def main():
+        rig = make_rig(scale=SCALE)
+        busy = []
+
+        async def on_busy(on):
+            busy.append(on)
+
+        rig.session.on_busy = on_busy
+        await rig.turn(utterance("when is my next lab"))
+        t2 = await rig.turn(utterance("that's all thanks"))
+        await rig.close()
+        return rig, busy, t2
+
+    rig, busy, t2 = run(main())
+    assert [text for _, text in rig.tts.sent][-1] == "Very good, sir."          # 4:12 pm in the rig
+    assert rig.commands.ran[-1].name == "linger" and rig.commands.ran[-1].args["s"] < 1
+    trace = {t.turn_id: t for t in rig.session.recorder.traces}[t2]
+    assert trace.kind == "t0" and trace.notes["intent"] == "close" and trace.notes["routed_on_partial"] is False
+    assert busy[0] is True and busy[-1] is False and busy.count(True) >= 2       # each turn opened, the last one closed

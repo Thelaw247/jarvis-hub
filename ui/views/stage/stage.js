@@ -17,6 +17,7 @@
 //    BACK TO THE HUB, which sends them all back. Empty, it says what it is for (app.py hides it then). Dragged
 //    off its edge a window goes back to the hub. Nothing in it expires: he put it there.
 // Route /stage (registered here; main.js pins the Stage window to it).
+import { glance } from "../../components/glance/glance.js";
 import { css, html } from "../../core/dom.js";
 import { bridge } from "../../core/bridge.js";
 import { orbView, stillAwake } from "../../core/orbview.js";
@@ -55,7 +56,8 @@ class StageView extends HTMLElement {
       </div>
       <p class="jv-stage__empty" hidden>Nothing here. Drag a window off the edge of the hub, or use its own-window button, and it stays in this window.</p>
       <div class="jv-stage__standby">
-        <div class="jv-stage__centre"><jv-orb size="centre" class="jv-stage__orb"></jv-orb><jv-clock live small class="jv-stage__clock"></jv-clock></div>
+        <div class="jv-stage__centre"><jv-orb size="centre" class="jv-stage__orb"></jv-orb><jv-clock live small class="jv-stage__clock"></jv-clock>
+          <p class="jv-stage__wants" role="status" hidden></p></div>
       </div>
       <div class="jv-stage__canvas" aria-label="Windows"></div>
     </section>`);
@@ -95,6 +97,18 @@ class StageView extends HTMLElement {
     document.addEventListener("visibilitychange", this.onShown);
     this.draw();
   }
+  /** The quiet line under the clock (v0.33.0): what is overdue, in ordinary ink, with one small red mark.
+   *  It replaces the red orb saying "Critical", which told him nothing and made Jarvis look broken. */
+  wants(thing) {
+    const line = this.querySelector(".jv-stage__wants");
+    if (!line) return;
+    const sig = thing ? `${thing.title}|${thing.detail || ""}` : "";
+    if (line.dataset.sig === sig) return;
+    line.dataset.sig = sig;
+    line.hidden = !thing;
+    line.innerHTML = thing ? String(html`${glance("critical", { size: "inline", word: "Overdue", bare: true })} <b>${thing.title}</b>${thing.detail ? html`<span> · ${thing.detail}</span>` : ""}`) : "";
+  }
+
   disconnectedCallback() {
     document.removeEventListener("visibilitychange", this.onShown);
     this.stop?.(); this.stopPopped?.(); clearInterval(this.ticker); this.canvas?.stop(); this.endDocking?.();
@@ -135,6 +149,7 @@ class StageView extends HTMLElement {
     if (view.alert) orb.setAttribute("alert", view.alert); else orb.removeAttribute("alert");
     if (orb.getAttribute("state") !== state) orb.setAttribute("state", state);
     orb.orb = s.orb;
+    this.wants(view.wants);
     if (mode === "standby") { handOffSpin(document.getElementById("orb"), this.querySelector(".jv-stage__orb")); this.endDocking?.(); this._pendingArrive = false; this.section.classList.remove("jv-stage--arriving", "jv-stage--from-hub"); this._standbyBox = this.standby.getBoundingClientRect(); }
     else if (was === "standby") this.arrive();
     this.offstage();
@@ -187,7 +202,7 @@ export const STAGE_WINDOWS = {
   branch: { id: "w-ge122", type: "branch_card", title: "GE 122", ref: "ge-122", size: "1x2", pushed: `${D}T15:41:00` },
   approval: { id: "w-ap-week", type: "approval", title: "Waiting for your yes", ref: "ap-week", size: "2x2", pushed: `${D}T15:41:30` },
   fact: { id: "w-fact-late", type: "fact", title: "GE 122", ref: "f-ge-late", size: "2x1", pushed: `${D}T15:41:10`, data: { heading: "Late penalty: 10% a day" } },
-  notice: { id: "w-lab4-room", type: "notice", title: "CHEM 142 · Lab 4", size: "2x1", pushed: `${D}T15:41:20`, data: { kind: "info", heading: "Room change", text: "CHEM 142 lab 4 moved to Thorvaldson 173 this week." } },
+  notice: { id: "w-lab4-room", type: "notice", title: "CHEM 142 · Lab 4", size: "2x1", pushed: `${D}T15:41:20`, data: { kind: "info", heading: "Room change", text: "CHEM 142 lab 4 moved to Thorvaldson 130 this week." } },
   chart: { id: "w-chart", type: "chart", title: "Calendar · This week", size: "2x1", pinned: true, pushed: `${D}T15:39:50`, data: { heading: "Study hours planned", unit: "h", tone: "growth", data: [{ label: "Mon", value: 2.5 }, { label: "Tue", value: 3 }, { label: "Wed", value: 1.5 }, { label: "Thu", value: 2 }, { label: "Fri", value: 1 }] } },
 };
 const W = STAGE_WINDOWS;

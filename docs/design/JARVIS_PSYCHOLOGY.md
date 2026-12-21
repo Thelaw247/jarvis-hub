@@ -16,7 +16,7 @@ Each concept lists **what it says**, **the evidence**, **what Jarvis does with i
 ---
 
 ## A. Carried over from Pen Reader (the hub's look and feel)
-From Pen Reader's `docs/design.md` and `PLAN.md` (C:\Users\dewet\Documents\PenReader). Same principles, now applied to the hub.
+From Pen Reader's `docs/design.md` and `PLAN.md` (C:\Users\you\Documents\PenReader). Same principles, now applied to the hub.
 
 | # | Concept | What it says | Evidence | Jarvis / hub use | Lands in |
 |---|---|---|---|---|---|
@@ -197,7 +197,7 @@ Each rule is backed by the concepts listed after it.
 ---
 
 ## Sources
-- Pen Reader design notes: `C:\Users\dewet\Documents\PenReader\docs\design.md` and `PLAN.md` (sources listed there: Wilms & Oberfeld 2018; Bar & Neta 2006; Peters, Calvo & Ryan 2018; NN/g; Laws of UX; BDA; W3C COGA/WCAG; Rello & Baeza-Yates).
+- Pen Reader design notes: `C:\Users\you\Documents\PenReader\docs\design.md` and `PLAN.md` (sources listed there: Wilms & Oberfeld 2018; Bar & Neta 2006; Peters, Calvo & Ryan 2018; NN/g; Laws of UX; BDA; W3C COGA/WCAG; Rello & Baeza-Yates).
 - Amershi et al. (2019), *Guidelines for Human-AI Interaction*, CHI. https://www.microsoft.com/en-us/research/publication/guidelines-for-human-ai-interaction/
 - Horvitz (1999), *Principles of Mixed-Initiative User Interfaces*, CHI. https://erichorvitz.com/chi99horvitz.pdf
 - Zargham et al. (2022), *The Proactivity Dilemma*, CUI. https://discovery.ucl.ac.uk/10157949/

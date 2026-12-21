@@ -13,6 +13,7 @@ import contextlib
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 from typing import Any
 
 from jarvis.voice.frames import InputAudioRawFrame
@@ -183,7 +184,7 @@ class FakeAnthropic:
     def __init__(self, lat: FakeLatencies | None = None, reply: Callable[[str], str] | None = None,
                  script: Callable[[dict[str, Any]], Any] | None = None) -> None:
         self.lat = lat or FakeLatencies()
-        self._reply = reply or (lambda text: "Thursday at noon, in Engineering 1B71. You have two left.")
+        self._reply = reply or (lambda text: "Thursday at noon, in Engineering 1A10. You have two left.")
         # script(request) -> "text" or ("text", (tool_name, tool_input)): a tool call ends the round (tool_use)
         self._script = script
         self.tool_ids = 0
@@ -195,6 +196,12 @@ class FakeAnthropic:
     def factory(self, key: str) -> FakeAnthropic:
         self.keys_seen.append(key)
         return self
+
+    async def create(self, **request: Any) -> Any:
+        """Only the prompt-cache warm-up uses this (max_tokens 0): no words, the prefix counted as written."""
+        self.requests.append(request)
+        return SimpleNamespace(content=[], stop_reason="max_tokens",
+                               usage=FakeUsage(output_tokens=0, cache_creation_input_tokens=1200))
 
     def stream(self, **request: Any) -> _FakeStream:
         self.requests.append(request)

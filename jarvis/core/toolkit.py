@@ -73,6 +73,9 @@ class Toolkit:
 
         desk = Desktop()
         self.desktop = desk if desk.ok else None   # arranging his windows: only on his Windows laptop
+        from jarvis.reach.opened import Opened  # noqa: PLC0415
+
+        self.opened = Opened()   # v0.34.0: what Jarvis opened this session, and the screen note the model sees each turn
         self.learner = None   # jarvis.core.learning.Learner, set by the core once memory is up
         self.registry.remember(self.root / "data" / "tool_use.json")   # what ran and what was refused survives a restart
         self.memory = memory
@@ -83,10 +86,17 @@ class Toolkit:
         self.browser = self.canvas = self.documents = self.tasks = None
         if installed("playwright") and installed("anthropic"):
             from jarvis.browser import BrowserService  # noqa: PLC0415
-            from jarvis.canvas import CanvasClient, playwright_fetch  # noqa: PLC0415
 
             self.browser = BrowserService(self.root, keyed=self.keyed)
-            self.canvas = CanvasClient(playwright_fetch(self.browser), downloads=self.downloads)
+        from jarvis.canvas import CanvasClient, SignInNeeded, key_fetch, playwright_fetch  # noqa: PLC0415
+
+        async def no_browser(url: str):
+            raise SignInNeeded("no Canvas key and no browser")
+
+        # v0.28.1: his Canvas key first (Controls > Keys > Canvas): no browser and no sign-in to lose. The browser
+        # session is only the fallback, because its sign-in does not survive the window closing.
+        self.canvas = CanvasClient(key_fetch(self._canvas_key, playwright_fetch(self.browser) if self.browser else no_browser),
+                                   downloads=self.downloads)
         if installed("pymupdf") or installed("fitz"):
             from jarvis.documents import DocumentReader  # noqa: PLC0415
             from jarvis.documents.vision import make_vision  # noqa: PLC0415
@@ -108,6 +118,13 @@ class Toolkit:
                                 announce=self.announce)
         self.questions = Questions(self.announce)
 
+    def _canvas_key(self) -> str | None:
+        """His Canvas access key, looked up at call time (he may add or replace it while the core runs)."""
+        try:
+            return getattr(self.keys, "manager", None).client("canvas").lease().secret
+        except Exception:  # noqa: BLE001 - no key saved, or keys not up yet: the browser way
+            return None
+
     def _hands(self):
         """The laptop he is talking from, when it isn't this one: its voice program opens things and moves windows there."""
         voice = self.voice
@@ -118,7 +135,12 @@ class Toolkit:
     def make_ctx(self, origin: str = "voice") -> ToolContext:
         return ToolContext(root=self.root, publish=self.publish, memory=self.memory, browser=self.browser,
                            canvas=self.canvas, tasks=self.tasks, documents=self.documents, questions=self.questions,
-                           calendar=self.calendar, classes=self.classes, here=bool(getattr(self.voice, "client_here", False)), hands=self._hands(), refresh=getattr(self, "refresh_hub", None), learner=self.learner, desktop=self.desktop, resume=self.resume, allowed_roots=self.roots, origin=origin)
+                           calendar=self.calendar, classes=self.classes, here=bool(getattr(self.voice, "client_here", False)), hands=self._hands(), opened=self.opened, refresh=getattr(self, "refresh_hub", None), learner=self.learner, desktop=self.desktop, resume=self.resume, allowed_roots=self.roots, origin=origin)
+
+    def screen_note(self) -> str:
+        """Open windows and what Jarvis opened, for this turn. Titles only when he is at the laptop this core is on."""
+        here = bool(getattr(self.voice, "client_here", False))
+        return self.opened.note(self.desktop if here else None)
 
     def voice_tools(self) -> VoiceTools:
         return VoiceTools(self.registry, lambda: self.make_ctx("voice"))
@@ -128,12 +150,13 @@ class Toolkit:
         with contextlib.suppress(Exception):
             self.bus.publish(type, dict(data))
 
-    async def announce(self, text: str) -> None:
-        """Say it when he's free (voice), and always show it (caption)."""
+    async def announce(self, text: str, context: str | None = None) -> None:
+        """Say it when he's free (voice), and always show it (caption). `context`: a finished task's whole result,
+        kept in the conversation for follow-ups (not said)."""
         spoken = False
         if self.voice is not None:
             with contextlib.suppress(Exception):
-                spoken = await self.voice.announce(text)
+                spoken = await self.voice.announce(text, context)
         if not spoken:
             await self.publish("caption.show", {"text": text, "ttl_ms": 12000})
 
@@ -157,7 +180,7 @@ class Toolkit:
     async def start(self) -> None:
         self.bus.publish("reach.updated", self.reach())
         if self.memory is not None:
-            asyncio.create_task(self._sync_abilities())
+            self._syncing = asyncio.create_task(self._sync_abilities())   # held: an unreferenced task can be dropped
         if self.browser is not None:
             # Load the browser's code now, in a worker thread: done on first use it froze the core for ~6 s on
             # Laptop B (Windows checks every new file), and the first sign-in or Canvas question paid for it.
@@ -170,6 +193,20 @@ class Toolkit:
             await sync_abilities(self.memory, self.registry, self.make_ctx(), skills=list_skills(self.root))
         except Exception as e:
             log.warning("abilities.failed", extra={"error": type(e).__name__})
+        await self._sync_records()
+
+    async def _sync_records(self) -> None:
+        """v0.50.0: his timetable and syllabi, filed on the Life Map (jarvis/reach/records.py). Now, then once a day."""
+        from jarvis.reach.records import sync_school  # noqa: PLC0415
+
+        while self.memory is not None and self.classes is not None:
+            try:
+                done = await sync_school(self.memory, self.classes)
+                if done["facts"] and callable(getattr(self, "refresh_hub", None)):
+                    await self.refresh_hub()
+            except Exception as e:  # noqa: BLE001 - the Life Map keeps what it has
+                log.warning("records.failed", extra={"error": type(e).__name__})
+            await asyncio.sleep(24 * 3600)
 
     async def aclose(self) -> None:
         if self.tasks is not None:

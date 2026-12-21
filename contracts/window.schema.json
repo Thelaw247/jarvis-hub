@@ -23,7 +23,8 @@
         "notice",
         "web",
         "map",
-        "agent_task"
+        "agent_task",
+        "route"
       ]
     },
     "title": {

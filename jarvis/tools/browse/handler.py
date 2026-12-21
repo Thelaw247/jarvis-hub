@@ -11,5 +11,5 @@ async def run(args: dict, ctx: ToolContext) -> Result:
         out = await ctx.browser.browse(task, start_url=start, mode=mode)
         return Result(out.report(), is_error=out.failed)
     t = await ctx.tasks.start("browse", task, args={"start_url": start, "mode": mode})
-    return Result(f"Started browsing as task {t.id}. Say a short 'On it' (no details); Jarvis reports back when it's "
+    return Result(f"Started browsing as task {t.id}. If you have said nothing yet this turn, say a short 'On it' (no details); otherwise say nothing more. Jarvis reports back when it's "
                   "done.", note="task")

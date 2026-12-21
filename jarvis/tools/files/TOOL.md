@@ -5,6 +5,7 @@ rung: 3
 tier: read
 speed: fast
 voice: loaded
+task: false
 where: Laptop B
 reads: the names of files in the folder he points at, only to carry out what he asked
 writes: new text files and folders, and where files sit, in Class Content, Desktop, Documents and Downloads (never deletes, never overwrites)

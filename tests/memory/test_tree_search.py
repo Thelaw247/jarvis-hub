@@ -80,6 +80,8 @@ def test_cards_match_the_hub_contracts(store, run, clock):
     assert contract_errors("now_card", now) == []
     text = run(store.now_card_text())
     assert "Finish PPS 7" in text and "Context: ge-122" in text
+    # v0.51.0: what he can act on is read to the voice; Jarvis's own filing count ("waiting in Unsorted") is not
+    assert "Gap: Nothing on Thursday afternoon" in text and "Unsorted" not in text
 
 
 def test_hot_recall_attaches_a_branch_card_when_a_branch_is_named(store, run):

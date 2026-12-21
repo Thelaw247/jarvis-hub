@@ -371,7 +371,7 @@ def _run_later(hub) -> None:
                 hub.publish("caption.show", {"text": "Allow.", "source": {"kind": "you", "label": "You"}, "ttl_ms": 2000})
                 answer(hub, ask["id"], "approve", {})
 
-    loop.create_task(run())
+    hub._reach_demo = loop.create_task(run())   # noqa: SLF001 - held so the demo isn't dropped mid-run
 
 
 def answer(hub, approval_id: str, action: str, args: dict) -> dict:

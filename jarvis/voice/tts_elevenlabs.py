@@ -20,6 +20,7 @@ from collections.abc import AsyncIterator, Mapping
 from typing import Any
 
 from jarvis.voice.config import VoiceConfig
+from jarvis.voice.delivery import strip
 from jarvis.voice.ports import KeyedClient, WsConnect
 
 log = logging.getLogger("jarvis.voice.tts")
@@ -100,6 +101,9 @@ class ElevenLabsTTS:
     async def send(self, context_id: str, text: str) -> None:
         """T1. Queue text for speech; ``flush`` makes ElevenLabs speak it without waiting for more."""
         if context_id in self._dropped:
+            return
+        text = strip(text)   # v0.54.0: Flash can't perform a direction ("[dry]"); it would read it out
+        if not text.strip():
             return
         await self._send({"text": text if text.endswith(" ") else text + " ", "context_id": context_id,
                           "flush": True})

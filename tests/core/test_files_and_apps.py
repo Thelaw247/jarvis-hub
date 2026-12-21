@@ -126,7 +126,7 @@ def test_apps_open_by_name_from_what_is_installed_and_never_as_a_command(tmp_pat
     assert ask("Netflix")["opened"] == "Netflix" and opened[-1].startswith("shell:AppsFolder\\4DF9E0F8.Netflix")   # a Store app: no shortcut file
     before = len(opened)
     assert ask("cmd /c del C:\\\\Users")["ok"] is False and ask("C:/Windows/System32/cmd.exe")["ok"] is False
-    assert ask("blender") == {"ok": False, "why": "not_found", "near": []} and ask("bam studio x")["near"] == ["Bambu Studio"]
+    assert ask("blender") == {"ok": False, "why": "not_found", "near": []} and ask("bam studio x")["near"][0] == "Bambu Studio"
     assert len(opened) == before
     assert hands.run("app", {"app": "word"}, opener=opened.append)["ok"] in (True, False)   # the far laptop takes the same question
 
@@ -134,8 +134,26 @@ def test_apps_open_by_name_from_what_is_installed_and_never_as_a_command(tmp_pat
 def test_the_app_tool_says_what_opened_or_offers_the_near_names(monkeypatch):
     monkeypatch.setattr(apps, "open_app", lambda name, **kw: {"ok": True, "opened": "Spotify"} if "spot" in name.lower() else {"ok": False, "why": "not_found", "near": ["Bambu Studio"]})
     assert "Opened Spotify" in asyncio.run(app_tool.run({"app": "Spotify"}, SimpleNamespace(here=True))).content
-    with pytest.raises(ToolError, match="Close matches: Bambu Studio"):
+    with pytest.raises(ToolError, match="sound like it, closest first: Bambu Studio. If one fits"):
         asyncio.run(app_tool.run({"app": "bambo"}, SimpleNamespace(here=True)))
+
+
+def test_a_garbled_app_name_offers_what_it_sounds_like_first(tmp_path):
+    """v0.55.0: speech-to-text wrote "order cad"; the nearest names used to be those starting "ord", so AutoCAD was
+    never offered and Jarvis asked him. Now the installed names that sound like it come first."""
+    menu = tmp_path / "Programs"
+    menu.mkdir()
+    for name in ("AutoCAD 2026", "Notepad", "PyCharm Community Edition", "Bambu Studio", "Uninstall Bambu Studio"):
+        (menu / f"{name}.lnk").write_text("")
+    opened = []
+
+    def ask(what):
+        return apps.open_app(what, opener=opened.append, menus=[menu], store=lambda: {})
+
+    assert ask("order cad") == {"ok": False, "why": "not_found", "near": ["AutoCAD 2026"]}
+    assert ask("pie charm")["near"][0] == "PyCharm Community Edition"
+    assert "Uninstall Bambu Studio" not in ask("bam studio x")["near"]
+    assert ask("cmd /c del C:\\Users")["near"] == [] and opened == []     # a sound-alike is only ever offered
 
 
 def test_store_apps_come_from_windows_own_list_and_odd_ids_are_left_out():
@@ -155,5 +173,38 @@ def test_store_apps_come_from_windows_own_list_and_odd_ids_are_left_out():
     apps.start_apps(run=run, clock=lambda: now[0] + 5)
     assert len(calls) == 1                                    # remembered: the second ask is instant
     now[0] += 700
+    # Windows doesn't answer: what was known is kept (v0.41.0; it used to forget every app until the next ask)
+    assert set(apps.start_apps(run=lambda *a, **k: (_ for _ in ()).throw(OSError()), clock=lambda: now[0])) == {"netflix", "word"}
+    apps._START.update(at=-1e9, apps={})   # noqa: SLF001
     assert apps.start_apps(run=lambda *a, **k: (_ for _ in ()).throw(OSError()), clock=lambda: now[0]) == {}
+
+
+def test_an_old_list_of_apps_answers_at_once_and_is_refreshed_behind(monkeypatch):
+    """v0.41.0: opening an app waited on PowerShell whenever the ten-minute list had lapsed: 4.8 s of silence on
+    2 Dec, and 20 s then a failure on 29 Nov. An old list now answers immediately and is refreshed in the background."""
+    import subprocess
+    import threading
+    import time
+
+    asked, release = [], threading.Event()
+
+    def slow(cmd, **kw):
+        asked.append(cmd)
+        release.wait(5)
+        return SimpleNamespace(stdout=json.dumps([{"Name": "Thonny", "AppID": "Thonny.App"}, {"Name": "Spotify", "AppID": "Spotify.App"}]))
+
+    monkeypatch.setattr(subprocess, "run", slow)
+    apps._START.update(at=time.monotonic() - 10_000, apps={"thonny": ("Thonny", "shell:AppsFolder\\Thonny.App")})   # noqa: SLF001
+    t0 = time.monotonic()
+    assert set(apps.start_apps()) == {"thonny"} and time.monotonic() - t0 < 0.5      # no wait for PowerShell
+    assert set(apps.start_apps()) == {"thonny"}                                       # and only one ask goes out
+    time.sleep(0.2)
+    assert len(asked) == 1
+    release.set()
+    for _ in range(50):
+        if "spotify" in apps._START["apps"]:   # noqa: SLF001
+            break
+        time.sleep(0.05)
+    assert set(apps._START["apps"]) == {"thonny", "spotify"}   # noqa: SLF001
+    apps._START.update(at=-1e9, apps={})   # noqa: SLF001
 

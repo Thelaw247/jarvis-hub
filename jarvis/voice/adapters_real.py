@@ -42,6 +42,8 @@ class SileroVad:
         # frame so the switch is seamless. Silero costs ~1 ms per 32 ms window, so two is cheap.
         self._strict = self._make(echo[0], echo[1], start_secs, stop_secs) if echo else None
         self.strict = False
+        self._maybe = 0      # 32 ms windows that sounded like the start of speech and are not yet confirmed
+        self.near = 0        # ... that then came to nothing: sound that was nearly, but never, taken as him talking
 
     def _make(self, confidence: float, min_volume: float, start_secs: float, stop_secs: float) -> Any:
         params = self._vad.VADParams(confidence=confidence, start_secs=start_secs, stop_secs=stop_secs,
@@ -61,7 +63,19 @@ class SileroVad:
             strict = await self._strict.analyze_audio(frame.audio)
             if self.strict:
                 state = strict
+        if state == self._states.STARTING:
+            self._maybe += 1
+        elif state == self._states.SPEAKING:
+            self._maybe = 0
+        elif self._maybe:
+            self.near, self._maybe = self.near + self._maybe, 0
         return state in (self._states.SPEAKING, self._states.STOPPING)
+
+    def take_near_ms(self) -> int:
+        """Milliseconds of almost-speech since the last call (v0.43.0: 10 Dec, eight seconds of sound while he was
+        awake opened no turn, and nothing said whether it had sounded like speech). A number only, never audio."""
+        near, self.near = self.near, 0
+        return near * 32
 
 
 class SmartTurnV3:
@@ -135,8 +149,13 @@ class SherpaNemotronStt:
             stream.accept_waveform(SAMPLE_RATE, samples)
             return await asyncio.to_thread(self._decode, stream)
 
+    # Silence added at the end of a turn so the model decodes its last piece of sound. Hearing round 1 measured that
+    # the last word of a turn is sometimes lost ("... lab due" heard as "... lab": 3 of 16 lines); 0.9 s here saved
+    # one of the three, at the price of more decoding on every turn, so it stays at 0.3 s until that is understood.
+    TAIL_S = 0.3
+
     async def finalize(self) -> str:
-        tail = self._np.zeros(int(0.3 * SAMPLE_RATE), dtype=self._np.float32)  # flush the right context
+        tail = self._np.zeros(int(self.TAIL_S * SAMPLE_RATE), dtype=self._np.float32)
         async with self._lock:
             stream, self._stream = self._stream, self._rec.create_stream()  # the next turn gets a fresh stream
             stream.accept_waveform(SAMPLE_RATE, tail)

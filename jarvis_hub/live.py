@@ -17,6 +17,7 @@ Latency: one extra local hop on the tailnet (~1-5 ms); events are relayed line b
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 
 from fastapi import APIRouter, HTTPException, Request
@@ -76,14 +77,19 @@ def build_router(target: tuple[str, str] | None = None, transport=None, other: t
     async def health() -> dict:
         if not target:
             return {"ok": True, "version": hub_settings.version(), "mode": "live", "core": "not set up", "clients": 0}
+        core_version = ""
         try:
             async with await client() as c:
                 answer = await c.get(f"{target[0]}/api/health", headers=headers())
             core = "connected" if answer.status_code == 200 else f"answered {answer.status_code}"
+            if answer.status_code == 200:   # v0.63.0: the version the core is really running, for the hub's corner
+                with contextlib.suppress(Exception):
+                    core_version = str(answer.json().get("version") or "")[:20]
         except Exception:
             core = "not answering"
         # version: the code on this laptop (read from disk each time), so an open page notices a new one
-        return {"ok": True, "version": hub_settings.version(), "mode": "live", "core": core, "clients": 0}
+        return {"ok": True, "version": hub_settings.version(), "mode": "live", "core": core, "clients": 0,
+                "core_version": core_version}
 
     @router.get("/api/made/{made_id}")
     async def made_page(made_id: str, theme: str = "night"):
@@ -103,6 +109,26 @@ def build_router(target: tuple[str, str] | None = None, transport=None, other: t
         if answer.status_code != 200:
             return HTMLResponse("<p>That window is gone.</p>", status_code=404, headers=HEADERS)
         return HTMLResponse(answer.text, headers=HEADERS)
+
+    @router.get("/api/task-picture/{key}")
+    async def task_picture(key: str):
+        """A small picture of something a research found, fetched from the core (so Laptop B sees them too). Whatever
+        the core sent, it leaves here as a JPEG and nothing else."""
+        from fastapi import HTTPException  # noqa: PLC0415
+        from fastapi.responses import Response  # noqa: PLC0415
+
+        from jarvis.tasks.pictures import HEADERS, KEY  # noqa: PLC0415
+
+        if not target or not KEY.fullmatch(key):
+            raise HTTPException(404, "No picture for that.")
+        try:
+            async with await client() as c:
+                answer = await c.get(f"{target[0]}/api/task-picture/{key}", headers=headers({"Accept": "image/jpeg"}))
+        except Exception as err:
+            raise HTTPException(502, "Jarvis core isn't answering.") from err
+        if answer.status_code != 200 or answer.content[:3] != b"\xff\xd8\xff" or len(answer.content) > 2_000_000:
+            raise HTTPException(404, "No picture for that.")
+        return Response(answer.content, media_type="image/jpeg", headers=HEADERS)
 
     @router.get("/api/state")
     async def state() -> JSONResponse:

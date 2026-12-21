@@ -193,7 +193,7 @@ class DocumentReader:
     async def _image(self, p: Path, question: str | None) -> Doc:
         if self.vision is None:
             raise ToolError("Reading images needs the vision step, which isn't connected.")
-        data = p.read_bytes()
+        data = await asyncio.to_thread(p.read_bytes)   # off the loop: his files are on OneDrive
         prompt = "Transcribe all text in this image exactly (keep tables), then describe any figure in one line."
         if question:
             prompt += f" He wants to know: {question}"

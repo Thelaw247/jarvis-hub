@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "route.schema.json",
+  "title": "The way between two places, as the route window draws it (window type route, data)",
+  "type": "object",
+  "required": ["from", "to", "mode", "km", "minutes", "line", "link"],
+  "additionalProperties": false,
+  "properties": {
+    "from": { "type": "object", "required": ["name"], "additionalProperties": false, "properties": { "name": { "type": "string", "minLength": 1, "maxLength": 80 } } },
+    "to": { "type": "object", "required": ["name"], "additionalProperties": false, "properties": { "name": { "type": "string", "minLength": 1, "maxLength": 80 } } },
+    "mode": { "enum": ["drive", "bike", "walk"] },
+    "km": { "type": "number", "minimum": 0 },
+    "minutes": { "type": "integer", "minimum": 1 },
+    "line": { "type": "array", "minItems": 2, "maxItems": 160, "description": "The route inside a 1000 x 1000 box, north up, first point the start",
+      "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "integer", "minimum": 0, "maximum": 1000 } } },
+    "link": { "type": "string", "pattern": "^https://www\\.google\\.com/maps/dir/\\?", "description": "The same directions in his own browser" }
+  }
+}

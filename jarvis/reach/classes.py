@@ -14,6 +14,7 @@ import json
 import logging
 import os
 import re
+import threading
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -24,6 +25,7 @@ log = logging.getLogger("jarvis.reach")
 FOLDER = "Class Content"
 PLANNER = "_Week Planner"
 DONE = "done.json"   # what he told Jarvis he has finished (v0.27.1). The homework list itself belongs to the skill that builds it.
+_MARKING = threading.Lock()   # done.json is read, changed and written back as one step
 DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 STALE_HOMEWORK_DAYS = 4      # the homework list older than this says so
 ENV = "JARVIS_CLASS_CONTENT"
@@ -235,17 +237,21 @@ class ClassContent:
         return marks if isinstance(marks, dict) else {}
 
     def mark_done(self, key: str, *, title: str = "", course: str = "", done: bool = True, now: datetime | None = None) -> None:
-        """Mark one piece of work finished, or take the mark off. Only done.json is written, never the homework list."""
-        marks = dict(self.done())
-        if done:
-            marks[key] = {"title": title, "course": course, "at": (now or datetime.now()).isoformat(timespec="minutes")}
-        else:
-            marks.pop(key, None)
-        path = self._path(DONE)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"done": marks}, indent=2, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(path)
-        self._cache.pop(DONE, None)
+        """Mark one piece of work finished, or take the mark off. Only done.json is written, never the homework list.
+        One mark at a time (v0.41.0): six asked at once each read the file, added one mark and wrote it back, so the
+        last one to write could wipe the others."""
+        with _MARKING:
+            self._cache.pop(DONE, None)
+            marks = dict(self.done())
+            if done:
+                marks[key] = {"title": title, "course": course, "at": (now or datetime.now()).isoformat(timespec="minutes")}
+            else:
+                marks.pop(key, None)
+            path = self._path(DONE)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"done": marks}, indent=2, ensure_ascii=False), encoding="utf-8")
+            tmp.replace(path)
+            self._cache.pop(DONE, None)
 
     def homework_age_days(self, now: datetime) -> int | None:
         t = self.stamp("homework.json")

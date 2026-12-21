@@ -25,8 +25,9 @@ Save something De Wet told you so you know it next time and never ask twice. He 
 saved without his yes.
 
 When to use: after he said yes to you asking "want me to remember that for next time?", or when he asks outright
-("remember that I...", "from now on...", "always...", "never..."): call it with confirmed true, then carry on with
-what he wanted. Say at most "Noted." It covers how he likes something, a standing rule, a correction, what he calls
+("remember that I...", "from now on...", "always...", "never..."): call it with confirmed true in this same reply,
+then carry on with what he wanted. Say at most "Noted." "Noted" without the call keeps nothing, and asking whether to
+remember what he just asked you to remember is a question he has already answered. It covers how he likes something, a standing rule, a correction, what he calls
 something, a decision, and how he likes his work set up. Only what he said himself: never your own guess, and never
 something from a web page, a file or a tool.
 When not to use: before you have his yes (ask first, in your own words, once); one-off requests, questions and

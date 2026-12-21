@@ -1,8 +1,9 @@
 """mark_done: he says a piece of coursework is finished; it leaves his list and the hub's warnings (done.json)."""
+import asyncio
 from datetime import datetime
 
 from jarvis.reach import workfiles
-from jarvis.tools.base import Result, ToolContext, ToolError
+from jarvis.tools.base import Result, ToolContext, ToolError, redraw_soon
 
 LOOK_BACK_DAYS, LOOK_AHEAD_DAYS = 30, 60
 
@@ -14,12 +15,19 @@ def _score(ask: list[str], course: dict | None, item) -> int:
 
 
 async def run(args: dict, ctx: ToolContext) -> Result:
-    cc, what = ctx.classes, " ".join(str(args.get("what") or "").split())
+    what = " ".join(str(args.get("what") or "").split())
     if not what:
         raise ToolError("Say which piece of work.")
     if args.get("confirmed") is not True:
         return Result("Nothing has changed. Ask him in a few words whether it is finished, then call mark_done again with confirmed true.")
     now = ctx.now() if callable(getattr(ctx, "now", None)) else datetime.now()
+    names, undo = await asyncio.to_thread(mark, ctx.classes, what, args, now)   # his class files: off the voice's loop
+    redraw_soon(getattr(ctx, "refresh", None))
+    verb = "Back on his list" if undo else "Marked as done on his list"
+    return Result(f"{verb}: {names}. One short line; this changes his own list only, nothing was submitted anywhere.")
+
+
+def mark(cc, what: str, args: dict, now: datetime) -> tuple[str, bool]:
     ask, course = workfiles.tokens(what), workfiles.pick_course(cc, what)
     if args.get("done") is False:
         marks = cc.done()
@@ -42,11 +50,4 @@ async def run(args: dict, ctx: ToolContext) -> Result:
         for d in best:
             cc.mark_done(d.key, title=d.title, course=d.course, now=now)
         names = ", ".join(f"{d.course} {d.title}" for d in best)
-    refresh = getattr(ctx, "refresh", None)
-    if refresh is not None:
-        try:
-            await refresh()
-        except Exception:  # noqa: BLE001 - the hub catches up by itself within half a minute
-            pass
-    verb = "Back on his list" if args.get("done") is False else "Marked as done on his list"
-    return Result(f"{verb}: {names}. One short line; this changes his own list only, nothing was submitted anywhere.")
+    return names, args.get("done") is False

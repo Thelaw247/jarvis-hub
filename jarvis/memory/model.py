@@ -172,4 +172,5 @@ class NowContext:
     flag: dict[str, Any] | None = None                 # the closest deadline, shown when memory has no conflict to flag
     notes: list[str] = field(default_factory=list)     # how fresh the sources are, when that matters
     prefs: list[str] = field(default_factory=list)     # how he wants things done: his preferences, rules, corrections
+    known: list[str] = field(default_factory=list)     # what he told Jarvis about his life, dated (v0.61.0)
     names: list[str] = field(default_factory=list)     # what building and course codes mean in plain words

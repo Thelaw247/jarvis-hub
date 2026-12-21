@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import importlib
 import json
 import os
@@ -78,6 +79,20 @@ def _local_files(app: FastAPI) -> None:
         if path is None:
             raise HTTPException(404, "No picture for that yet.")
         return FileResponse(path, headers={"Cache-Control": "private, max-age=86400"})
+
+    @app.get("/api/task-picture/{key}")
+    async def task_picture(key: str) -> FileResponse:
+        """A small picture of something a research found: a copy Jarvis re-saved himself (jarvis/tasks/pictures.py).
+        Only exact keys of his own making are looked up; the reply is always a JPEG and says so."""
+        path = None
+        with contextlib.suppress(Exception):
+            from jarvis.tasks import pictures  # noqa: PLC0415
+            from jarvis.voice import mic_profile  # noqa: PLC0415 - where <Jarvis> is on this laptop
+
+            path = pictures.picture_path(mic_profile.root(), key)
+        if path is None:
+            raise HTTPException(404, "No picture for that.")
+        return FileResponse(path, media_type="image/jpeg", headers=pictures.HEADERS)
 
     @app.get("/api/file/{file_id}")
     async def file(file_id: str) -> FileResponse:

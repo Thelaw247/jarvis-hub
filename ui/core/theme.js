@@ -39,6 +39,8 @@ export function afterSunset(now, place = SASKATOON) {
 }
 
 export const THEMES = ["night", "day"];
+export const ACCENTS = ["blue", "cyan", "rose"];
+export const ACCENT_CHOICES = [["blue", "Blue"], ["cyan", "Cyan"], ["rose", "Rose"]];
 export const THEME_CHOICES = [["night", "Night"], ["day", "Daylight"], ["sunset", "Sunset"]];
 
 /** The choice Controls should show as selected, with retired values mapped onto today's three. */
@@ -75,6 +77,8 @@ export function applyLook() {
   if (explicit || motion !== "full") root.dataset.motion = motion; else delete root.dataset.motion;
   root.toggleAttribute("data-still", isStill(explicit || motion !== "full" ? motion : "", root.dataset.size, calm.matches));
   if (c.plants === false) root.dataset.plants = "off"; else delete root.dataset.plants;
+  const accent = ACCENTS.includes(params.get("accent")) ? params.get("accent") : c.accent;   // v0.49.0: the orb's colour
+  if (ACCENTS.includes(accent) && accent !== "blue") root.dataset.accent = accent; else delete root.dataset.accent;
 }
 
 export function startTheme({ live = true } = {}) {

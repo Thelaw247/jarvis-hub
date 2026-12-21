@@ -9,7 +9,7 @@
 import { css, html, Jv } from "../../core/dom.js";
 import { registerScene } from "../../core/scenes.js";
 import { store } from "../../core/store.js";
-import { THEME_CHOICES, themeChoice } from "../../core/theme.js";
+import { ACCENT_CHOICES, THEME_CHOICES, themeChoice } from "../../core/theme.js";
 
 css(import.meta.url);
 
@@ -24,6 +24,8 @@ export const SETTINGS = [
   ["interruption", "Interruption dial", "how chatty quiet balanced"], ["quiet_hours", "Quiet hours", ""], ["focus", "Focus mode", ""],
   ["game_mode", "Game mode", ""], ["approvals", "Approvals and standing permissions", "revoke"],
   ["theme", "Theme: Night, Daylight or Sunset", "look dark light hud evening"], ["motion", "Motion", "reduced animation"],
+  ["accent", "Orb colour", "blue cyan rose theme color"], ["startup", "Start-up sequence", "boot intro opening"],
+  ["second_screen", "Second screen: live log and desk display", "log monitor laptop b desk display phone"],
   ["plants", "Plants", "day plant leaves growth"], ["ambient", "Ambient screen", "idle clock orb"], ["stage", "Where Jarvis shows things", "stage window hub screen monitor windows"],
   ["voice_here", "Voice on this laptop", "talk here mic microphone speakers which laptop"], ["muted", "Microphone", "mute unmute mic listening"],
   ["earcons", "Sounds", "earcons chime tick wake tone audio"], ["address", "How Jarvis addresses you", "sir name formal"],
@@ -131,11 +133,16 @@ class ControlsView extends Jv {
         <section class="jv-sheet" aria-labelledby="c-look"><h2 id="c-look" class="jv-view__kicker"><span class="jv-kicker">Look</span></h2>
           ${row("theme", "Theme", "Night is the HUD. Daylight is for bright rooms. Sunset switches at Saskatoon's real sunset and sunrise.", seg("theme", themeChoice(c.theme, matchMedia("(prefers-color-scheme: dark)").matches), THEME_CHOICES, "Theme"))}
           ${row("motion", "Motion", "Full follows Windows: if its animations are off, the hub goes still too. Always keeps the orb and windows moving anyway. Reduced keeps state changes and drops the rest.", seg("motion", c.motion, [["full", "Full"], ["always", "Always"], ["reduced", "Reduced"], ["off", "Off"]], "Motion"))}
+          ${row("accent", "Orb colour", "Night only. Alerts keep their own amber and red, whatever you pick.", seg("accent", c.accent || "blue", ACCENT_CHOICES, "Orb colour"))}
           ${row("plants", "Plants", "Daylight: the day plant and the Life Map's leaves. Night: a quiet line-art growth mark.", sw("plants", c.plants !== false, "Plants"))}
         </section>
         <section class="jv-sheet" aria-labelledby="c-screens"><h2 id="c-screens" class="jv-view__kicker"><span class="jv-kicker">Screens</span></h2>
           ${row("ambient", "Ambient screen", "Return to the orb and clock after two idle minutes.", sw("ambient", c.ambient !== false, "Ambient screen"))}
           ${row("stage", "Where Jarvis shows things", c.stage === "window" ? "Stage window: what Jarvis pulls up goes to a second, full-screen window. Takes effect the next time the hub opens." : "On the hub: one window. What Jarvis pulls up shows here; drag one off the edge to give it a window of its own.", seg("stage", c.stage === "window" ? "window" : "hub", [["hub", "On the hub"], ["window", "Stage window"]], "Where Jarvis shows things"))}
+          ${row("startup", "Start-up sequence", "Under a second of real status lines when you open the hub yourself, then the orb. Not shown when you wake him by voice.", sw("startup", c.startup !== false, "Start-up sequence"))}
+          ${row("second_screen", "Second screen", "A live log of what Jarvis is doing, or a desk display (orb, time, alerts, work in progress). Here opens it in this window; the link opens it in your browser, to drag onto another screen (F11 for full screen).", html`<span class="jv-controls__pair">
+            <button type="button" class="jv-btn jv-btn--small" data-nav="/log" data-key="log">Live log</button><a class="jv-link" href="/#/log" target="_blank" rel="noopener" data-key="log-out">in browser</a>
+            <button type="button" class="jv-btn jv-btn--small" data-nav="/desk" data-key="desk">Desk display</button><a class="jv-link" href="/#/desk" target="_blank" rel="noopener" data-key="desk-out">in browser</a></span>`)}
         </section>
         <section class="jv-sheet" aria-labelledby="c-data"><h2 id="c-data" class="jv-view__kicker"><span class="jv-kicker">Data // Privacy</span></h2>
           <div class="jv-row" data-setting="sources"><div class="jv-row__text"><b>Data sources</b><span>What Jarvis can read. Turning one off stops new reads at once.</span>

@@ -53,11 +53,11 @@ def test_the_orb_stands_by_alerts_and_picks_the_wake_beat(hub):
     page.wait_for_function("document.getElementById('orb').getAttribute('wake') === 'tighten'")
     send(page, "orb.state", {"state": "thinking"})
     page.wait_for_function("!document.getElementById('orb').hasAttribute('wake')")
-    # something critical on the Rail: the orb's ring turns red, with the word for screen readers
-    page.evaluate(f"""(() => {{ const s = {STATE}, rail = structuredClone(s.rail);
-        rail.slots.homework.items[0].state = 'critical'; ({APPLY})('rail.updated', rail); }})()""")
+    # Jarvis's own trouble turns the orb's ring red (since v0.33.0 a critical thing on the Rail no longer does:
+    # it is named on the line below, and the orb stays his)
+    send(page, "orb.state", {"state": "idle", "alert": "crit"})
     page.wait_for_function("document.getElementById('orb').getAttribute('alert') === 'crit'")
-    assert "critical" in page.get_attribute("#orb .jv-orb__stage", "aria-label")
+    assert "problem" in page.get_attribute("#orb .jv-orb__stage", "aria-label")   # the word, for screen readers
     assert hub.problems == []
 
 

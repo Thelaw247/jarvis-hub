@@ -26,3 +26,6 @@ jv-view-now { display: block; height: 100%; }
 .jv-now__clock .jv-clock__date { font-size: 16px; line-height: 24px; }
 
 :root[data-size="phone"] jv-view-now, :root[data-size="phone"] .jv-now { height: auto; }
+
+/* v0.49.0: with nothing next and nothing flagged the Now panel is not shown at all (no "Nothing booked" filler) */
+.jv-now__card[hidden] { display: none !important; }

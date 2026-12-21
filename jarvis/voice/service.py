@@ -37,7 +37,12 @@ log = logging.getLogger("jarvis.voice.service")
 STT_DIR_NAME = "sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25"
 CLIENT_OUT_DELAY_S = 0.1  # the client's speaker buffer
 BRAINS = {"quick": "claude-haiku-5-5", "deep": "claude-sonnet-5-5"}   # the hub setting voice_brain -> the model
-FILLER_AFTER_MS = 800.0  # no first word from Claude this long after he finished -> one short filler
+# no first word from Claude this long after he finished -> one short filler. v0.63.0 (21 Dec, "he says mmmmm almost
+# every turn"): was 800 ms with "Mm." / "One moment." / "Let me see.", and Claude's first word takes 1-3 s, so nearly
+# every answer began with a filler. Now only a real wait gets one, and never "Mm.".
+FILLER_AFTER_MS = 2500.0
+FILLERS = ("One moment.",)
+NAME_WAIT_S = 0.9  # v0.63.0: his name and then nothing for this long: Jarvis answers it ("Sir?") from the cache
 
 
 def _warm() -> None:
@@ -62,8 +67,18 @@ class BusEvents:
         self.client: Any = None
         self.on_muted: Any = None      # called with True/False when the mic's muted state changes (the hub's switch)
         self._muted = False
+        self.trouble: Any = None       # () -> bool: a part of Jarvis is down. The orb then glows red (v0.33.0)
+
+    async def tell_busy(self, on: bool) -> None:
+        """For the voice window alone (not a hub event): a turn opened or closed (v0.38.0)."""
+        if self.client is not None:
+            await _send_json(self.client, {"type": "busy", "on": bool(on)})
 
     async def publish(self, type: str, data: Any) -> None:
+        if type == "orb.state" and self.trouble is not None and "alert" not in data:
+            with contextlib.suppress(Exception):   # red on the orb is Jarvis's own trouble, and only that
+                if self.trouble():
+                    data = {**data, "alert": "crit"}
         with contextlib.suppress(Exception):
             self.bus.publish(type, dict(data))
         if type == "orb.state" and "level" not in data:
@@ -106,16 +121,29 @@ class ClientAudio:
         self.playing_until = 0.0
         ws = self.ws
         if ws is not None:
-            asyncio.ensure_future(_send_json(ws, {"type": "stop"}))
+            _keep(asyncio.ensure_future(_send_json(ws, {"type": "stop"})))
 
     def duck(self, on: bool) -> None:
         """He's talking over Jarvis: quieter at once (the client applies it); stop() follows if it's a barge-in."""
         ws = self.ws
         if ws is not None:
-            asyncio.ensure_future(_send_json(ws, {"type": "duck", "on": bool(on)}))
+            _keep(asyncio.ensure_future(_send_json(ws, {"type": "duck", "on": bool(on)})))
 
 
 ASK_TIMEOUT_S = 8.0
+FOLLOW_S = 8.0     # the window stays awake this long after a reply (jarvis/voice/gate.py)
+ASKED_S = 20.0     # ... and this long when the reply asked him something: he may be thinking
+
+
+_SENDING: set = set()
+
+
+def _keep(task: Any) -> Any:
+    """Hold a background send until it has run. asyncio keeps only a weak reference to a task, so "stop talking" or
+    "quieter" sent without one could be dropped before it left (audit, v0.41.0)."""
+    _SENDING.add(task)
+    task.add_done_callback(_SENDING.discard)
+    return task
 
 
 async def _send_json(ws: Any, msg: dict) -> None:
@@ -129,9 +157,36 @@ class VoiceService:
     async def _recall(self, text: str) -> str:
         return await self.learner.recall(text) if self.learner is not None else ""
 
+    async def _think(self, user: str, draft: str, tools: str) -> str:
+        mind = getattr(self, "reasoner", None)
+        return await mind.consult(user, draft, tools) if mind is not None else ""
+
+    async def _prepare(self, user: str, kind: str, tools: str) -> str:
+        mind = getattr(self, "reasoner", None)
+        return await mind.prepare(user, kind, tools) if mind is not None else ""
+
     def _heard(self, user: str, reply: str) -> None:
+        self._after_reply(reply)
         if self.learner is not None:
             self.learner.heard(user, reply)
+        mind = getattr(self, "reasoner", None)
+        if mind is not None:   # v0.52.0: the slower half thinks it over afterwards; this turn never waits
+            with contextlib.suppress(Exception):
+                mind.heard(user, reply)
+
+    def _after_reply(self, reply: str) -> None:
+        """How long the window stays awake after this reply: longer when Jarvis asked him something (v0.38.0)."""
+        asked = str(reply or "").rstrip().rstrip('"”’\')').endswith("?")
+        session = (self._parts or {}).get("session")
+        if session is not None:
+            session.asked = asked
+        self.linger(ASKED_S if asked else FOLLOW_S)
+
+    def linger(self, seconds: float) -> None:
+        ws = self.client
+        if ws is not None:
+            with contextlib.suppress(Exception):
+                _keep(asyncio.ensure_future(_send_json(ws, {"type": "linger", "s": seconds})))
 
     async def ask_client(self, kind: str, args: dict | None = None, timeout_s: float = ASK_TIMEOUT_S) -> dict:
         """Ask the voice program on the laptop he is at to do one small thing there (jarvis.reach.hands: windows,
@@ -148,17 +203,33 @@ class VoiceService:
         finally:
             self._asks.pop(ask_id, None)
 
-    def now_card(self) -> str:
+    def now_card(self, notes: bool = True) -> str:
         """The time, then his day and due work when the hub feed has them (v0.18.0). The feed's lines are facts he can
-        be answered from directly: no tool round for "what's next", "what room", "what's due". Never raises."""
+        be answered from directly: no tool round for "what's next", "what room", "what's due". Never raises.
+        `notes`: with the second mind's notes under it (v0.52.0); it reads the card itself without them."""
+        card = self._card()
+        mind = getattr(self, "reasoner", None)
+        if notes and mind is not None:
+            with contextlib.suppress(Exception):
+                thought = mind.note()
+                if thought:
+                    card += f"\n\n{thought}"
+        return card
+
+    def _card(self) -> str:
         lines = ""
         if self.now_lines is not None:
             with contextlib.suppress(Exception):
                 lines = self.now_lines() or ""
+        screen = ""
+        if self.screen_note is not None:   # v0.34.0: what is open on his screen and what Jarvis opened
+            with contextlib.suppress(Exception):
+                screen = self.screen_note() or ""
+        screen = f"\n\n{screen}" if screen else ""
         if not lines:
-            return now_card()
+            return now_card() + screen
         return (f"{now_card()}\n{lines}\n(Today, Next and Due above are current: answer from them directly. "
-                "Use a tool only for other days or details that aren't there.)")
+                "Use a tool only for other days or details that aren't there.)" + screen)
 
     def __init__(self, root: Path, bus: Any, keys: Any, settings: Any) -> None:
         self.root, self.bus, self.keys, self.settings = Path(root), bus, keys, settings
@@ -169,6 +240,13 @@ class VoiceService:
         self.brain = "quick"        # which model answers him (BRAINS); the core restores his choice at start
         self.cloud_hearing = False  # his switch: ElevenLabs writes his words down (jarvis.voice.stt_cloud), else this laptop
         self._hearing: Any = None
+        self.trouble: Any = None   # set by the core: () -> True while its health light is red (v0.33.0)
+        self.screen_note: Any = None   # set by the core: () -> the open windows and what Jarvis opened (v0.34.0)
+        self.reasoner: Any = None      # set by the core: the second mind (jarvis/core/reasoner.py, v0.52.0)
+        self.expressive_voice = False  # his switch: Eleven v4 Turbo speaks (jarvis.voice.tts_dialogue), else Flash v2.5
+        self._warming: set[asyncio.Task] = set()   # v0.54.0: prompt-cache warm-ups at the wake word
+        self._speech: Any = None
+        self._phrases: Any = None
         self.learner = None         # jarvis.core.learning.Learner, set by the core when memory is up
         self.client_here = False    # the voice window is on this laptop (work_on opens files only then)
         self._asks: dict[str, asyncio.Future] = {}   # things asked of the laptop he is at, waiting for its answer
@@ -250,67 +328,97 @@ class VoiceService:
         from jarvis.voice.tts_elevenlabs import ElevenLabsTTS  # noqa: PLC0415
 
         turns = turn_tuning.load(self.root)  # Pipecat's baseline, or what Conversation check.bat chose (v0.12.5)
-        config = VoiceConfig.from_mapping({"core_root": str(self.root), "voice_id": voice_id,
-                                           "barge_in_mode": "confirm", "filler_after_ms": FILLER_AFTER_MS, "patience": True,
+        config = self._voice_config = VoiceConfig.from_mapping({"core_root": str(self.root), "voice_id": voice_id,
+                                           "barge_in_mode": "confirm", "filler_after_ms": FILLER_AFTER_MS, "fillers": FILLERS, "patience": True, "trail_hold": True,
                                            "vad_stop_ms": turns.vad_stop_ms, "llm_model": BRAINS[self.brain]})
         manager = self.keys.manager
         (self.root / "logs").mkdir(parents=True, exist_ok=True)
         recorder = LatencyRecorder(sink=self.root / "logs" / "voice-latency.jsonl")
         events = BusEvents(self.bus)
         events.on_muted = lambda muted: self.on_muted(muted) if self.on_muted is not None else None
+        events.trouble = lambda: bool(self.trouble and self.trouble())
         session = VoiceSession(config, recorder=recorder, events=events)
         stt = await asyncio.to_thread(SherpaNemotronStt, self.root / "models" / "stt" / STT_DIR_NAME, num_threads=4)
         from jarvis.voice.stt_cloud import CloudStt, Hearing  # noqa: PLC0415
 
         stt = self._hearing = Hearing(stt, CloudStt(manager.client("elevenlabs")), on=self.cloud_hearing)
-        tts = ElevenLabsTTS(config, manager.client("elevenlabs"))
+        from jarvis.voice.tts_dialogue import TURBO, DialogueTTS, Speech, SwitchedPhrases  # noqa: PLC0415
+
+        flash, turbo = ElevenLabsTTS(config, manager.client("elevenlabs")), DialogueTTS(config, manager.client("elevenlabs"))
+        tts = self._speech = Speech(flash, turbo, on=self.expressive_voice)   # v0.32.0: his pick at the audition
         out = ClientAudio()
         from jarvis.voice.phrases import PhraseCache  # noqa: PLC0415
 
-        phrases = PhraseCache(config.phrase_dir, voice_id=voice_id, model=config.tts_model,
-                              settings=config.voice_settings, output_format=config.tts_output_format,
-                              render=tts.synthesize)
+        phrases = self._phrases = SwitchedPhrases(
+            PhraseCache(config.phrase_dir, voice_id=voice_id, model=config.tts_model, settings=config.voice_settings,
+                        output_format=config.tts_output_format, render=flash.synthesize),
+            PhraseCache(config.phrase_dir / "v4", voice_id=voice_id, model=TURBO, settings=config.expressive_settings,
+                        output_format=config.tts_output_format, render=turbo.synthesize), tts)
 
         class NoApprovals:
             def pending(self) -> None:
                 return None
 
+        service = self
+        session.on_busy = events.tell_busy
+
         class Commands:
             async def run(self, command: Any) -> None:
-                log.info("voice.command", extra={"command": command.name})  # not "name": logging owns that word and raised
+                log.info("voice.command", extra={"kind": command.name})  # "kind" is a field the log keeps ("command" was dropped)
+                if command.name == "linger":   # a closing: the window goes back to sleep after this many seconds
+                    session.asked = False
+                    service.linger(float(command.args.get("s", FOLLOW_S)))
 
         router = RouterT0(now=datetime.now, clock=session.clock, approvals=NoApprovals(),
-                          approval_window_s=config.approval_window_s)
+                          approval_window_s=config.approval_window_s, asked=lambda: session.asked)
         talker = TalkerT1(config, manager.client("anthropic"), now_card=self.now_card, tools=self.tools)
         talker.recall, talker.on_learn = self._recall, self._heard   # memory in and out of every turn (v0.20.0)
         with contextlib.suppress(Exception):
             from jarvis.voice.lessons import vocabulary_note  # noqa: PLC0415
 
             talker.hearing_note = vocabulary_note(self.root)   # from "Teach Jarvis your voice.bat", if he's run it
-        pipeline = build_pipeline(session, vad=SileroVad.from_settings(turns), turn=SmartTurnV3(), stt=stt,
+        with contextlib.suppress(Exception):
+            from jarvis.reach import jobs  # noqa: PLC0415
+
+            talker.lessons_note = lambda: jobs.lessons(self.root)   # v0.51.0: his corrections reach the model he talks to
+        # v0.53.0: before he is asked to repeat himself or told "can't", the slower half is asked (core/reasoner.py)
+        talker.think = self._think
+        talker.prepare = self._prepare
+        talker.can_think = lambda: bool(getattr(self, "reasoner", None) is not None and self.reasoner.ready())
+        vad = SileroVad.from_settings(turns)
+        session.near_speech_ms = vad.take_near_ms
+        pipeline = build_pipeline(session, vad=vad, turn=SmartTurnV3(), stt=stt,
                                   router=router, talker=talker, tts=tts, audio_out=out, commands=Commands(),
                                   phrases=phrases, incomplete_ms=turns.incomplete_ms)
         with contextlib.suppress(Exception):
             await tts.start()  # warm socket; it re-opens by itself when he starts talking
 
         async def render_fillers() -> None:  # once per voice; after that they play from disk in ~1 ms
-            for text in config.fillers:
+            from jarvis.voice.talker_t1 import NAME_LINES  # noqa: PLC0415
+
+            for text in (*config.fillers, *NAME_LINES):
                 with contextlib.suppress(Exception):
                     await phrases.ensure(text)
 
         self._fillers = asyncio.create_task(render_fillers())
         return {"events": events, "voice_id": voice_id, "session": session, "pipeline": pipeline, "tts": tts, "out": out}
 
-    async def announce(self, text: str) -> bool:
+    async def announce(self, text: str, context: str | None = None) -> bool:
         """Say a task's result (or a task's question) at the next quiet moment. False when no one is listening (the
-        caller then shows it as a caption only)."""
+        caller then shows it as a caption only). Either way the result joins the conversation (with `context`, the
+        whole of it), so he can ask about it later."""
         parts = self._parts
-        if parts is None or self.client is None:
+        if parts is None:
             return False
         from jarvis.voice.talker_t1 import TalkerProcessor  # noqa: PLC0415
 
         talker = next((p for p in parts["pipeline"].processors if isinstance(p, TalkerProcessor)), None)
-        return bool(talker is not None and await talker.announce(text))
+        if talker is None:
+            return False
+        if self.client is None:
+            talker.note_report(text, context)
+            return False
+        return bool(await talker.announce(text, context=context))
 
     # ---- a client --------------------------------------------------------------------------------------------
     async def attach(self, ws: Any, device: str, *, polite: bool = False) -> None:
@@ -352,10 +460,12 @@ class VoiceService:
             events.client = ws
         # "review": the voice window may send its own notes (wake-word scores, sound running dry) while he has
         # review recording on; numbers only, as with the loudness meter
+        review.present(True)   # v0.41.1: recording by hours-of-being-on runs only while a voice window is connected
         await _send_json(ws, {"type": "ready", **({"review": True} if review.on() else {})})
         review.note("voice.session", what="connected", device=device, polite=polite, brain=self.brain)
         if session is not None:
             session.attentive, session.addressed, session.shown = False, False, "idle"
+            session._busy_told = False   # noqa: SLF001 - a new window starts from "no turn open"
         self.bus_publish("orb.state", {"state": "idle"})
         ptt = {"down": False, "first": False}
         try:
@@ -400,11 +510,21 @@ class VoiceService:
                         elif kind == "listen" and session is not None:
                             # the voice window woke (wake word) or went back to sleep: show it at once
                             session.attentive = bool(info.get("on"))
+                            if session.attentive:   # v0.54.0: he woke Jarvis; have Claude's prompt cache ready
+                                self._warm_talker()
+                                self._answer_name_soon(session)
+                            near = getattr(session, "near_speech_ms", None)
+                            ms = near() if callable(near) else 0
+                            if not session.attentive and ms >= 500:
+                                # the window closed after sound that nearly counted as him talking, with no turn
+                                log.info("voice.unheard_sound", extra={"ms": ms})
                             if not session.attentive:   # asleep: no more audio is coming, so an open turn ends now
                                 await pipeline.queue_frame(InputAudioRawFrame(audio=b"", meta={"end_turn": True}))
                             await session.show_orb()
         finally:
             review.note("voice.session", what="disconnected", device=device, taken_over=self.client is not ws)
+            if self.client is None or self.client is ws:
+                review.present(False)
             if events is not None and events.client is ws:
                 events.client = None
             if self.client is ws:
@@ -432,6 +552,31 @@ class VoiceService:
                 session.attentive = False
                 await session.show_orb()   # pressed, said nothing: back to rest
 
+    def _answer_name_soon(self, session: Any, wait_s: float = NAME_WAIT_S) -> None:
+        """He said the name. If nothing follows within wait_s, Jarvis answers it at once ("Sir?"); if he goes straight
+        on ("Jarvis, open..."), his turn has started by then and nothing is said. v0.63.0."""
+        async def later() -> None:
+            await asyncio.sleep(wait_s)
+            proc = self._talker()
+            if proc is not None and session.attentive and session.user_turn is None:
+                await proc.answer_name()
+
+        with contextlib.suppress(Exception):
+            task = asyncio.create_task(later(), name="jarvis-voice-name")
+            self._warming.add(task)
+            task.add_done_callback(self._warming.discard)
+
+    def _warm_talker(self) -> None:
+        """He woke Jarvis: start a prompt-cache warm-up in the background (TalkerT1.warm). Never in the way of the
+        message loop: anything wrong here only means no warm-up."""
+        with contextlib.suppress(Exception):
+            warm = getattr(getattr(self._talker(), "talker", None), "warm", None)
+            if warm is None:
+                return
+            task = asyncio.create_task(warm(), name="jarvis-voice-warm")
+            self._warming.add(task)
+            task.add_done_callback(self._warming.discard)
+
     def _talker(self) -> Any:
         parts = self._parts
         if parts is None:
@@ -450,6 +595,20 @@ class VoiceService:
         if proc is not None:
             proc.talker.config = replace(proc.talker.config, llm_model=BRAINS[brain])
         log.info("voice.brain", extra={"kind": brain})
+
+    async def set_expressive_voice(self, on: bool) -> None:
+        """His Expressive voice switch (v0.32.0). From Jarvis's next reply on; Flash stays connected as the net."""
+        self.expressive_voice = bool(on)
+        if self._speech is not None:
+            await self._speech.set_on(self.expressive_voice)
+            if self.expressive_voice and self._phrases is not None:   # his "Mm." in the same voice as the reply
+                async def fillers() -> None:
+                    for text in self._voice_config.fillers:
+                        with contextlib.suppress(Exception):
+                            await self._phrases.ensure(text)
+
+                self._fillers = asyncio.create_task(fillers())
+        log.info("voice.expressive", extra={"kind": "on" if self.expressive_voice else "off"})
 
     async def set_cloud_hearing(self, on: bool) -> None:
         """His Cloud hearing switch (v0.25.0). From his next sentence on; the laptop's model stays loaded as the net."""

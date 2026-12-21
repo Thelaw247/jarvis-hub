@@ -22,7 +22,8 @@ link, newest and closest first.
 When to use: anything that lives on Canvas: "when is lab 5 due", "did my prof post anything about the midterm",
 "find the GE 122 formula sheet", "where are the CHEM 142 slides for week 9", "what does the syllabus say about late
 work". Search first, then open the best match with canvas_read (or read_document for a file).
-When not to use: what's already in the now card (today's due items); his calendar; email from profs (Gmail); the
-public web.
+When not to use: an assignment, lab, lecture or handout he names ("assignment 2.3 for drawing") is in his Class
+Content folder: work_on first, and come here only if that finds nothing or he says Canvas. Also not for what's
+already in the now card (today's due items); his calendar; email from profs (Gmail); the public web.
 Cost and speed: ~0.3–1 s live, instant from the cache for common lookups. Read-only: it can never submit or change
 anything on Canvas.

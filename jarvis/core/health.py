@@ -24,6 +24,7 @@ class Health:
     def __init__(self, version: str) -> None:
         self.version = version
         self.started = time.monotonic()
+        self.light = "green"   # the last report's light, for the orb: red means a part of Jarvis is down (v0.33.0)
         self._checks: dict[str, Check] = {}
         self._last: dict[str, str] = {}
 
@@ -52,5 +53,6 @@ class Health:
         components = dict(zip(names, results, strict=True))
         statuses = {c["status"] for c in components.values()}
         light = "red" if "down" in statuses else "amber" if statuses - {"ok"} else "green"
+        self.light = light
         return {"ok": light != "red", "status": light, "version": self.version,
                 "uptime_ms": round((time.monotonic() - self.started) * 1000), "components": components}

@@ -33,7 +33,7 @@ def test_the_map_window_has_one_anatomy(maphub):
     assert win.locator(".jv-window__index").inner_text().replace(" ", "") == "3/4"
     # one hero (the map, edge to edge) and one supporting line
     assert win.locator("jv-day-map").count() == 1
-    assert win.locator(".jv-day-map__line").inner_text() == "Next: CHEM 142 lab 4 · Thorvaldson 173 · 1:30 pm"
+    assert win.locator(".jv-day-map__line").inner_text() == "Next: CHEM 142 lab 4 · Thorvaldson 130 · 1:30 pm"
     body, frame = win.locator(".jv-window__body").bounding_box(), win.bounding_box()
     assert abs(body["x"] - frame["x"]) <= 2 and abs(body["width"] - frame["width"]) <= 3
     # no buttons or links inside the window's content
@@ -69,9 +69,9 @@ def test_what_it_leads_with(maphub):
     page.locator("jv-day-map").first.wait_for()
     lines = page.locator(".jv-day-map__line").all_inner_texts()
     assert lines == [
-        "Next: CHEM 142 lab 4 · Thorvaldson 173 · 1:30 pm",
-        "Earlier: CHEM 142 lab 4 · Thorvaldson 173 · 1:30 pm",
-        "Now: CHEM 142 lab 4 · Thorvaldson 173 · 1:30 pm",
+        "Next: CHEM 142 lab 4 · Thorvaldson 130 · 1:30 pm",
+        "Earlier: CHEM 142 lab 4 · Thorvaldson 130 · 1:30 pm",
+        "Now: CHEM 142 lab 4 · Thorvaldson 130 · 1:30 pm",
         "Next: Review GE 122 lecture 21 · Maple Hall · 4:00 pm",
         "Nothing else on campus today · Maple Hall",
     ]
@@ -100,7 +100,7 @@ def test_asking_where_the_lab_is_opens_the_map_on_the_stage(maphub):
     page.evaluate("window.__jarvis.bridge.act('ask', 'jarvis', { text: 'Show me where my lab is' })")
     win = window(maphub)
     win.wait_for()
-    assert "Thorvaldson 173" in win.locator(".jv-day-map__line").inner_text()
+    assert "Thorvaldson 130" in win.locator(".jv-day-map__line").inner_text()
     assert maphub.tiles == []  # automation never asks for tiles
     page.evaluate("window.__jarvis.bridge.act('dock', 'w-map-today', { reason: 'closed' })")  # the shared hub: leave it as found
     win.wait_for(state="detached")

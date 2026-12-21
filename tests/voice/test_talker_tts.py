@@ -42,8 +42,8 @@ def test_key_goes_through_keyed_client_and_sdk_clients_stay_warm():
 
 
 @pytest.mark.parametrize("stream,expected", [
-    (["Thursday ", "at ", "noon, ", "in ", "Engineering ", "1B71. ", "You ", "have ", "two ", "left."],
-     ["Thursday at noon, in Engineering 1B71.", "You have two left."]),
+    (["Thursday ", "at ", "noon, ", "in ", "Engineering ", "1A10. ", "You ", "have ", "two ", "left."],
+     ["Thursday at noon, in Engineering 1A10.", "You have two left."]),
     (["Yes, ", "it ", "is."], ["Yes, it is."]),  # short: the first clause waits for 6 words, then flush
     (["one two three four five six seven eight nine ten eleven twelve thirteen"],
      ["one two three four five six seven eight nine ten eleven twelve", "thirteen"]),

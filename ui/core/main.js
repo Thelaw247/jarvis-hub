@@ -8,6 +8,7 @@ import { orbView, showOrb } from "./orbview.js";
 import { rest, startPresence, windowClock } from "./presence.js";
 import { router, TABS } from "./router.js";
 import { getScene, params, sceneName, sceneNames } from "./scenes.js";
+import { startUp, wantsStartUp } from "./startup.js";
 import { store } from "./store.js";
 import { forcedTheme, startTheme } from "./theme.js";
 import { command as windowCommand } from "./windows.js";
@@ -113,16 +114,42 @@ function wireEvents() {
   router.onChange(() => syncShell(store.state));
 }
 
+/** v0.63.0 (his ask of 21 Dec: "a version number ... so we can always see what version he is on"): a small, still
+ *  line in the bottom-right corner. The hub's own version, and the core's when it is a different one (the core is
+ *  what answers him, and it can lag the hub's code until it restarts). Never on the strip. */
+export function versionText(hub, core = "") {
+  if (!hub) return "";
+  return core && core !== hub ? `v${hub} · core ${core}` : `v${hub}`;
+}
+function showVersion(hub, core) {
+  let el = document.getElementById("jv-version");
+  if (!el) {
+    el = Object.assign(document.createElement("span"), { id: "jv-version", className: "jv-version" });
+    el.setAttribute("aria-label", "Jarvis version");
+    document.body.append(el);
+  }
+  const text = versionText(hub, core);
+  if (el.textContent !== text) el.textContent = text;
+  el.title = core && core !== hub ? "The hub's version, and the version Jarvis core is running" : "Jarvis version";
+}
+
 /** A new version was put on this laptop: reload once Jarvis is quiet, so the hub never keeps running old code
  *  (v0.11.2: after v0.11.0 the open page still had the old orb until someone refreshed it). */
 async function watchVersion() {
+  let core = "";
   const get = async () => {
-    try { return (await (await fetch("/api/health", { cache: "no-store" })).json()).version || null; } catch { return null; }
+    try {
+      const h = await (await fetch("/api/health", { cache: "no-store" })).json();
+      core = h.core_version || "";
+      return h.version || null;
+    } catch { return null; }
   };
   const loaded = await get();
   if (!loaded) return;
+  showVersion(loaded, core);
   setInterval(async () => {
     const now = await get();
+    if (now) showVersion(loaded, core);
     const quiet = ["idle", "standby"].includes(store.state.orb?.state || "idle");
     const typing = document.activeElement?.matches?.("input, textarea, [contenteditable]");
     if (now && now !== loaded && quiet && !typing) location.reload();
@@ -158,6 +185,12 @@ async function boot() {
   });
   store.subscribe(syncShell);
   syncShell(store.state);
+  // v0.49.0: the start-up sequence (real status lines, then the orb), over the hub while it settles
+  if (wantsStartUp({ settings: store.state.settings, size: root.dataset.size, still: root.hasAttribute("data-still"), stage: STAGE_WINDOW, scene: sceneName, woke: params.has("woke") })) {
+    let version = "";
+    try { version = (await Promise.race([fetch("/api/health").then((r) => r.json()), new Promise((r) => setTimeout(r, 250))]))?.version || ""; } catch { /* no version line */ }
+    startUp(store.state, { version });
+  }
 
   if (sceneName && !scene) {
     $("stage").innerHTML = `<jv-notice kind="empty" heading="No scene called “${sceneName.replace(/[<>&"]/g, "")}”" text="Scenes: ${sceneNames().join(", ")}"></jv-notice>`;

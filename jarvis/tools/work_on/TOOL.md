@@ -11,7 +11,7 @@ needs: [classes]
 input:
   type: object
   properties:
-    what: {type: string, description: "What he wants to work on, in his words: 'pps 6', 'GE 122 practice 6', 'the chem lab', 'mechanics', 'math', 'lecture 14 for GE 122'. Keep the course if he named one."}
+    what: {type: string, description: "What he wants to work on: 'pps 6', 'GE 122 practice 6', 'the chem lab', 'mechanics', 'math', 'lecture 14 for GE 122'. Keep the course if he named one. What you hear is speech-to-text: when his words aren't a course or a piece of work, use the one on the now card or his due list that sounds like them ('stat ix' is statics), never the garbled words."}
     also: {type: array, items: {type: string, enum: [claude, lecture_notes, course_page]}, description: "What else to open beside it, the way he likes that kind of work set up (from the Remember lines, or because he just asked): claude = the Claude app, if it isn't open already; lecture_notes = the latest lecture's notes for that course; course_page = the course's own page."}
   required: [what]
 ---

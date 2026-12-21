@@ -58,7 +58,7 @@ CASES: list[tuple[str, set[str]]] = [
     ("when is my laundry booked", {"calendar"}),
     # documents
     ("what does page four of the lab manual in my downloads say", {"read_document"}),
-    ("summarise C:\\Users\\dewet\\Documents\\lab5-report.docx", {"read_document"}),
+    ("summarise C:\\Users\\you\\Documents\\lab5-report.docx", {"read_document"}),
     ("read me the questions in the practice midterm pdf on my desktop", {"read_document"}),
     # the public web
     ("what's the weather in Saskatoon tomorrow", {"web_search"}),
@@ -105,6 +105,108 @@ CASES: list[tuple[str, set[str]]] = [
 ]
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# Scenes (v0.51.0): a request TOGETHER WITH the situation Jarvis is shown, for the things a list of sentences can't
+# test: does he act instead of asking, on the right screen, using what he knows? Each one is a real failure of his,
+# retold with made-up details (15 Dec: six exchanges to get two apps side by side; "I can't move windows to the
+# monitor"; "Shall I open the app?"). `want`: the first tool a good assistant reaches for. A reply with no tool is
+# "asked instead of acting". `args`: values that first call must carry. His own confirmed cases live on the laptop
+# only, in <Jarvis folder>\data\golden.json (same shape, `card` as plain text), because they hold his words.
+def _desk(*wins, screens: int = 2):
+    from jarvis.reach.desktop import Rect, Win
+
+    class Desk:
+        ok = True
+
+        def windows(self):
+            return [Win(i + 1, title, screen, False) for i, (title, screen) in enumerate(wins)]
+
+        def screens(self):
+            return [Rect(1920 * i, 0, 1920, 1080) for i in range(screens)]
+
+    return Desk()
+
+
+def situation(*wins, opened: tuple[str, ...] = (), screens: int = 2) -> str:
+    """The screens part of the now card, made by the same code the core uses, so a scene reads as a real turn does."""
+    from jarvis.reach.opened import Opened
+
+    book = Opened()
+    for name in opened:
+        book.add(name, "app")
+    return book.note(_desk(*wins, screens=screens))
+
+
+HUB_ON_1 = ("Jarvis Hub", 1)
+ABOUT_HIM = ("Remember: he is a first-year electrical engineering student at the University of Saskatchewan\n"
+             "Remember: for summer work he wants to be near his family home or in Vancouver")
+
+
+def scenes() -> list[dict]:
+    working = (("Lab report draft - Word", 0), ("Lecture 12 slides.pdf - Adobe Acrobat Reader", 0), HUB_ON_1)
+    two_open = (("sketch_blink | Arduino IDE 2.3.10", 0), ("Autodesk Fusion", 0), HUB_ON_1)
+    return [
+        {"name": "two apps for one job", "said": "open Fusion and the Arduino editor for me", "card": situation(*working),
+         "want": {"open_app"}},
+        {"name": "a new project", "said": "could you open a new project in Fusion for me", "card": situation(*working),
+         "want": {"open_app"}},
+        # v0.55.0: graded on where the windows end up. In these cards the free screen IS the monitor (his work is on
+        # the laptop, the hub on the monitor), so "free" and "monitor" put them in the same place.
+        {"name": "onto the monitor", "said": "put those two on the monitor", "card": situation(*two_open, opened=("Fusion", "Arduino")),
+         "want": {"arrange_windows"}, "args": {"screen": {"monitor", "free"}}},
+        {"name": "the screen you are on", "said": "well, arrange them on the screen that you're on",
+         "card": situation(*two_open, opened=("Fusion", "Arduino")), "want": {"arrange_windows"}, "args": {"screen": {"monitor", "free"}}},
+        {"name": "side by side, he asked", "said": "put Word and the slides side by side", "card": situation(*working),
+         "want": {"arrange_windows"}, "args": {"asked": {True}}},
+        {"name": "can you move it over", "said": "can you move Word over to the other screen", "card": situation(*working),
+         "want": {"arrange_windows"}, "args": {"screen": {"monitor", "free"}}},
+        {"name": "one screen, still no question", "said": "open the calculator", "card": situation(("Lab report draft - Word", 0), screens=1),
+         "want": {"open_app"}},
+        {"name": "a garbled name with a hint", "said": "can you open Pipefort on the web, like, for machine learning",
+         "card": situation(*working), "want": {"show_page", "browse", "web_search", "open_app", "web_fetch"}},
+        {"name": "a job that depends on who he is", "said": "find me a summer job", "card": ABOUT_HIM,
+         "want": {"research", "start_task", "recall", "web_search"}, "has": ["first", "engineering", "vancouver", "saskat"]},
+    ]
+
+
+def own_scenes(root: Path) -> list[dict]:
+    """His confirmed cases, on this laptop only. Their words never go into the report: they are named by number."""
+    import json
+
+    try:
+        rows = json.loads((root / "data" / "golden.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    out = []
+    for i, row in enumerate(rows if isinstance(rows, list) else [], 1):
+        if isinstance(row, dict) and row.get("said") and row.get("want"):
+            out.append({"name": f"his case {i}", "said": str(row["said"]), "card": str(row.get("card") or ""),
+                        "want": set(row["want"]), "args": {k: set(v if isinstance(v, list) else [v]) for k, v in (row.get("args") or {}).items()},
+                        "has": list(row.get("has") or [])})
+    return out
+
+
+def calls_of(message) -> list[tuple[str, dict]]:
+    return [(b.name, dict(getattr(b, "input", None) or {})) for b in getattr(message, "content", []) or []
+            if getattr(b, "type", "") == "tool_use"]
+
+
+def judge(scene: dict, pick: str, calls: list[tuple[str, dict]]) -> str:
+    """"" when the first move was right, else what was wrong, in a few words."""
+    if pick not in scene["want"]:
+        return "asked instead of acting" if pick == "none" and "none" not in scene["want"] else f"picked {pick}"
+    given = next((inp for name, inp in calls if name in scene["want"]), None)
+    if given is None:          # a tool that had to be searched for first: what it was given can't be seen in one call
+        return ""
+    for key, allowed in (scene.get("args") or {}).items():
+        if given.get(key) not in allowed:
+            return f"{key} was {given.get(key)!r}"
+    words = " ".join(str(v) for v in given.values()).lower()
+    if scene.get("has") and not any(term in words for term in scene["has"]):
+        return "did not use what he knows about him"
+    return ""
+
+
 def first_tool(message) -> str:
     for block in getattr(message, "content", []) or []:
         kind = getattr(block, "type", "")
@@ -129,9 +231,13 @@ def searched_for(message) -> str:
     return "none"
 
 
-async def run_case(client, request: dict, text: str) -> tuple[str, float]:
-    """(the first tool picked or "none", seconds until Claude's first word or first tool call)."""
+async def run_case(client, request: dict, text: str, card: str | None = None, detail: bool = False):
+    """(the first tool picked or "none", seconds until Claude's first word or first tool call).
+    `card`: extra lines for the now card (a scene's situation). `detail`: also every tool call of that first reply."""
     req = {**request, "messages": [{"role": "user", "content": text}], "max_tokens": 300}
+    if card:
+        base = request["system"][-1]["text"]
+        req["system"] = [*request["system"][:-1], {"type": "text", "text": f"{base}\n\n{card}"}]
     t0, first = time.perf_counter(), None
     async with client.messages.stream(**req) as stream:
         async for event in stream:
@@ -144,7 +250,43 @@ async def run_case(client, request: dict, text: str) -> tuple[str, float]:
     pick = first_tool(msg)
     if pick == "none":
         pick = searched_for(msg)
-    return pick, first if first is not None else time.perf_counter() - t0
+    took = first if first is not None else time.perf_counter() - t0
+    return (pick, took, calls_of(msg)) if detail else (pick, took)
+
+
+async def run_scenes(client, request: dict, model: str, cases: list[dict], *, runs: int = 3, at_once: int = 3) -> dict:
+    """Every scene against one model, `runs` times. A scene counts only when it is right on every try."""
+    request = {**request, "model": model}
+    await run_case(client, request, "hello")
+    gate = asyncio.Semaphore(at_once)
+
+    async def one(scene: dict) -> str:
+        async with gate:
+            pick, _t, calls = await run_case(client, request, scene["said"], scene.get("card") or None, detail=True)
+            return judge(scene, pick, calls)
+
+    tries = [await asyncio.gather(*(one(s) for s in cases)) for _ in range(max(1, runs))]
+    wrong = []
+    for i, scene in enumerate(cases):
+        bad = [t[i] for t in tries if t[i]]
+        if bad:
+            wrong.append((scene["name"], bad[0], len(bad)))
+    asked = sum(1 for t in tries for why in t if why == "asked instead of acting")
+    return {"model": model, "runs": max(1, runs), "count": len(cases), "wrong": wrong, "asked": asked,
+            "steady": 1 - len(wrong) / len(cases) if cases else 1.0}
+
+
+def report_scenes(results: dict[str, dict]) -> str:
+    """Numbers and scene names only: his own cases appear as "his case N", never as his words."""
+    lines = [f"Golden scenes {time.strftime('%Y-%m-%d %H:%M')} (first model call only; a scene counts when right on every try)", ""]
+    for brain, r in results.items():
+        lines.append(f"{brain:<6} {r['model']:<20} right every time ({r['runs']} of {r['runs']}): "
+                     f"{r['count'] - len(r['wrong'])} of {r['count']} scenes ({r['steady']:.0%})   asked instead of acting: {r['asked']} times")
+    for brain, r in results.items():
+        if r["wrong"]:
+            lines += ["", f"{brain} got these wrong:"]
+            lines += [f"  x {name}: {why} ({n} of {r['runs']} tries)" for name, why, n in r["wrong"]]
+    return "\n".join(lines)
 
 
 async def run_brain(client, request: dict, model: str, *, at_once: int = 3, runs: int = 1) -> dict:
@@ -241,6 +383,7 @@ async def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--runs", type=int, default=3, help="tries per case (default 3): 'every time' needs all of them right")
     parser.add_argument("--no-pick", action="store_true", help="report only")
     parser.add_argument("--choose", action="store_true", help="no check: just ask which brain Jarvis should use")
+    parser.add_argument("--golden", action="store_true", help="only the scenes (and his own confirmed cases): a few cents, under a minute")
     args = parser.parse_args(argv)
     if args.choose:                                  # nothing is sent to Claude, so no key is needed
         pick_brain({brain: {"model": model} for brain, model in BRAINS.items()})
@@ -256,21 +399,33 @@ async def main(argv: list[str] | None = None) -> int:
     from jarvis.voice.talker_t1 import TalkerT1
 
     on = object()
+    # every service Jarvis has on his laptop, so the model sees the same tools he does (v0.55.0: desktop, classes,
+    # opened and learner were missing, which hid arrange_windows, work_on, school, remember, mark_done and forget)
     ctx = ToolContext(root=Path("."), canvas=on, documents=on, browser=on, tasks=on, memory=on, questions=on,
-                      calendar=on)
+                      calendar=on, desktop=on, classes=on, opened=on, learner=on)
     talker = TalkerT1(VoiceConfig(voice_id="eval"), keyed=None, tools=VoiceTools(Registry(), lambda: ctx),
                       now_card=lambda: "It's Tuesday 17 November, 2:40 pm in Saskatoon.")
     request = talker.build_request("x")
     client = anthropic.AsyncAnthropic(api_key=key)
     brains = {args.brain: BRAINS[args.brain]} if args.brain else dict(BRAINS)
+    root = Path(os.environ.get("JARVIS_ROOT") or r"C:\Jarvis")
+    (root / "logs").mkdir(parents=True, exist_ok=True)
+    every = scenes() + own_scenes(root)
+    acted: dict[str, dict] = {}
+    for brain, model in brains.items():
+        print(f"Putting the {brain} brain ({model}) through {len(every)} scenes, {args.runs} times each...")
+        acted[brain] = await run_scenes(client, request, model, every, runs=args.runs)
+    golden = report_scenes(acted)
+    print("\n" + golden)
+    (root / "logs" / "golden-scenes.txt").write_text(golden + "\n", encoding="utf-8")
+    if args.golden:
+        return 0 if all(not r["wrong"] for r in acted.values()) else 2
     results: dict[str, dict] = {}
     for brain, model in brains.items():           # one after the other, so they don't slow each other down
         print(f"Asking the {brain} brain ({model}) {len(CASES)} things...")
         results[brain] = await run_brain(client, request, model, runs=args.runs)
     text = report(results)
     print("\n" + text)
-    root = Path(os.environ.get("JARVIS_ROOT") or r"C:\Jarvis")
-    (root / "logs").mkdir(parents=True, exist_ok=True)
     (root / "logs" / "routing-eval.txt").write_text(text + "\n", encoding="utf-8")
     if not args.no_pick and len(results) > 1:
         pick_brain(results)

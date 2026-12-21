@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from jarvis.voice import mic_profile, ptt, wake
-from jarvis.voice.audio_io import IN_BYTES, EchoCanceller, Mic, Speaker, setup_console_logging
+from jarvis.voice.audio_io import IN_BYTES, EchoCanceller, Mic, QuickDuck, Speaker, setup_console_logging
 from jarvis.voice.gate import Gate
 
 log = logging.getLogger("jarvis.voice.client")
@@ -87,6 +87,10 @@ async def session(url: str, token: str, args: argparse.Namespace) -> str:
               flush=True)
         speaker = Speaker(OUT_RATE, args.speaker, aec=aec, loop=loop)
         mic = Mic(loop, args.mic, aec=aec, boost=profile["boost"] or aec is None)
+        mic.hold = speaker.sounding   # the boost holds still while Jarvis's own voice is in the room
+        if aec is not None and os.environ.get("JARVIS_QUICK_DUCK", "1").strip() not in ("0", "off", "no"):
+            # a voice over him turns him down at once, before the core has heard it (JARVIS_QUICK_DUCK=0: off)
+            mic.quick = QuickDuck(speaker.near, speaker.loud)
         print(f"  Mic: {cal['profile']}" + (f" (from the hearing check, {cal['checked']})" if cal["checked"] else
                                             " (run Hearing check.bat to tune it to your voice)"), flush=True)
         silence = bytes(IN_BYTES)
@@ -103,10 +107,14 @@ async def session(url: str, token: str, args: argparse.Namespace) -> str:
                                wake_word=hotword is not None, wake_threshold=getattr(hotword, "level", None),
                                talk_key=key is not None, **sound_devices(args)))
 
+        jobs_key: set = set()
+
         def on_key(down: bool) -> None:
             if down:
                 speaker.stop()   # he pressed to talk: Jarvis goes quiet at once, the core cancels the rest
-            loop.create_task(tell(gate.key(down)))
+            sent = loop.create_task(tell(gate.key(down)))   # held until sent: a dropped task here is a lost key press
+            jobs_key.add(sent)
+            sent.add_done_callback(jobs_key.discard)
 
         if key is not None:
             key._on_change = on_key
@@ -130,6 +138,7 @@ async def session(url: str, token: str, args: argparse.Namespace) -> str:
                         await tell(notes.woke(hotword.score, hotword.level))
                         await tell(gate.wake())
                         speaker.feed(CHIME)
+                        tell_host(args, "woke")   # v0.63.0: a hub kept warm and hidden comes to the screen at once
                         for early in hotword.preroll():
                             await ws.send(early)   # the words he said straight after it
                     continue
@@ -137,6 +146,11 @@ async def session(url: str, token: str, args: argparse.Namespace) -> str:
                     continue   # asleep: nothing leaves the laptop
                 await ws.send(frame)
                 await tell(gate.tick())
+
+        if getattr(args, "awake", False):   # the hub was opened by "hey Jarvis" (v0.38.0): awake from the first moment
+            args.awake = False
+            await tell(gate.wake())
+            speaker.feed(CHIME)             # the chime says "go ahead"
 
         heard = {"bytes": 0}
         jobs: list[Any] = []
@@ -172,6 +186,10 @@ async def session(url: str, token: str, args: argparse.Namespace) -> str:
                         if data.get("state") == "idle":
                             heard["bytes"] = 0
                             await tell(notes.reply_done(speaker))
+                    elif data.get("type") == "busy":      # a turn opened or closed (v0.38.0)
+                        gate.turn(bool(data.get("on")))
+                    elif data.get("type") == "linger":    # how long to stay awake after this reply
+                        gate.linger(data.get("s"))
                     elif data.get("type") == "stop":
                         speaker.stop()
                     elif data.get("type") == "duck":
@@ -259,7 +277,8 @@ class Notes:
         peak, self._peak = self._peak, 0.0
         facts = {"mic_behind": mic.frames.qsize(), "mic_dropped": getattr(mic, "dropped", 0),
                  "mic_trouble": getattr(mic, "trouble", 0), "ran_dry": getattr(speaker.play, "underruns", 0),
-                 "card_trouble": getattr(speaker, "trouble", 0)}
+                 "card_trouble": getattr(speaker, "trouble", 0),
+                 "turned_down": getattr(getattr(mic, "quick", None), "turned_down", 0)}   # by the window itself
         notable = peak >= 0.15 or facts["mic_behind"] > 5 or facts != {**self._last, "mic_behind": facts["mic_behind"]}
         if not notable and now - self._said_at < self.QUIET_EVERY_S:
             return []
@@ -432,6 +451,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--hosted", action="store_true",
                         help="started by the hub: wait politely if another laptop has the voice, obey the hub")
     parser.add_argument("--take", action="store_true", help="with --hosted: take the voice on the first connect")
+    parser.add_argument("--awake", action="store_true", help='start awake, as if "hey Jarvis" was just said (once)')
     parser.add_argument("--listen", choices=("wake", "ptt", "always"),
                         default=(os.environ.get("JARVIS_LISTEN") or "wake").lower(),
                         help='wake: after "hey Jarvis" (default); ptt: only while the talk key is held; always: always')

@@ -397,12 +397,12 @@ def test_every_pool_has_five_to_eight_original_wordings_in_register():
                 continue
             assert 5 <= len(pool) <= 8 and len(set(pool)) == len(pool), (kind, lead)
             for template in pool:
-                values = {s: "PPS 7" for s in L._slots(template)} | {"name": "Alex", "facts": "Minus fourteen."}
+                values = {s: "PPS 7" for s in L._slots(template)} | {"name": "De Wet", "facts": "Minus fourteen."}
                 assert L.register_problems(L.fill(template, values)) == [], template
     for line in ("Great job!", "Task resumed.", "Sure! Got it.", "Welcome back.", "As you said earlier, not now.", "Okay so it's open."):
         assert L.register_problems(line)
     assert L.register_problems("Morning, sir.") and L.register_problems("Morning, sir.", address="sir") == []
-    assert L.register_problems("Alex, morning, Alex.")
+    assert L.register_problems("De Wet, morning, De Wet.")
 
 
 def test_context_comes_first_then_rotation():
@@ -426,10 +426,10 @@ def test_shall_i_in_at_most_one_offer_in_five_and_the_name_once_per_exchange():
     assert all(sum(shall[i:i + 5]) <= 1 for i in range(len(shall)))
     assert sum(shall) >= 3  # it's allowed, just rare
     v = L.Voice(rng=random.Random(1))
-    names = [v.say("arrival", L.Context(now=NOW.replace(hour=h), changed="Lab four's draft is where you left it")).text.count("Alex") for h in (8, 13, 19)]
+    names = [v.say("arrival", L.Context(now=NOW.replace(hour=h), changed="Lab four's draft is where you left it")).text.count("De Wet") for h in (8, 13, 19)]
     assert sum(names) <= 1  # one exchange
     sir = L.Voice(address="sir", rng=random.Random(2))
-    assert "Alex" not in " ".join(sir.say("arrival", L.Context(now=NOW.replace(hour=h))).text or "" for h in (8, 13, 19))
+    assert "De Wet" not in " ".join(sir.say("arrival", L.Context(now=NOW.replace(hour=h))).text or "" for h in (8, 13, 19))
     quiet = L.Voice(address="none", rng=random.Random(2))
     assert all("{name}" not in (quiet.say("morning", L.Context(now=NOW.replace(day=d, hour=8), values={"facts": "Nothing due today."})).template or "") for d in range(1, 20))
 
@@ -574,7 +574,7 @@ def test_repeat_rate_over_a_simulated_week_is_under_ten_percent():
     """A week of ordinary use: mornings, arrivals, acknowledgements, offers, status, wind-downs, breaks, leave-nows."""
     rng = random.Random(11)
     v = L.Voice(rng=random.Random(12))
-    changes = ["Canvas posted hints for PPS {n}", "Lab {n}'s mark is in", "CHEM moved to Thorvaldson 271 for lecture {n}",
+    changes = ["Canvas posted hints for PPS {n}", "Lab {n}'s mark is in", "CHEM moved to Thorvaldson 2A45 for lecture {n}",
                "Maya replied about tutorial {n}", "WeBWorK {n} opened", "The GE 122 quiz {n} grades are up"]
     targets = ["Canvas", "your calendar", "PAWS", "Crowdmark", "the syllabus", "Gmail", "the Class Content folder", "WeBWorK"]
     threads = [("PPS 7", "question {n}"), ("Lab report 4", "the Results section"), ("Lecture 21 pack", "step {n}"), ("Thermo deck", "card {n}")]
@@ -686,7 +686,7 @@ def test_with_a_class_on_now_the_story_is_the_short_rushed_one(now):
     check_day(state, now)
     script = steps(state)
     said = captions(script)
-    assert said[0].startswith("Leave now for ") and (" in ARTS 101." in said[0] or " in Thorvaldson 173." in said[0])
+    assert said[0].startswith("Leave now for ") and (" in ARTS 101." in said[0] or " in Thorvaldson 130." in said[0])
     kinds = [k if k != "__while_pending__" else d["type"] for _, k, d in script]
     assert "approval.pending" not in kinds and "nav.go" not in kinds and "day.updated" not in kinds  # nothing booked over his class
     assert any(k == "nowcard.updated" and d["moment"] == "rushed" for _, k, d in script)
@@ -735,7 +735,7 @@ def test_play_it_again_keeps_his_settings_and_does_not_repeat_itself():
     assert hub.state["settings"]["address"] == "sir" and hub.state["settings"]["theme"] == "day" and hub.state["settings"]["earcons"] == "full"
     assert first[0].startswith("Afternoon.")  # the first play is the day's own (the start-up prepare didn't use it)
     assert first != second and first[0] != second[0]  # a replay is told in other words
-    assert not any("Alex" in t for t in first + second)  # he chose "sir"
+    assert not any("De Wet" in t for t in first + second)  # he chose "sir"
     assert [t for t in first if t.startswith("“")] == [t for t in second if t.startswith("“")]  # the same story
 
 

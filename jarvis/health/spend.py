@@ -26,6 +26,7 @@ class Prices:
     anthropic: Mapping[str, TokenPrice] = field(default_factory=lambda: {
         "claude-haiku-5-5": TokenPrice(1.00, 5.00, 1.25, 0.10),
         "claude-sonnet-5-5": TokenPrice(2.00, 10.00, 2.50, 0.20),   # the deep voice brain and tasks (list price, Nov 2026)
+        "claude-opus-5-5": TokenPrice(4.00, 20.00, 5.00, 0.20),     # the second mind and the thinking gear (list price, 15 Dec 2026)
     })
     elevenlabs_credits_per_char: Mapping[str, float] = field(default_factory=lambda: {
         "eleven_flash_v2_5": 0.5,

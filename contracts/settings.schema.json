@@ -29,6 +29,18 @@
       ],
       "description": "full follows Windows' animation setting; always keeps full motion even when Windows asks for less (v0.12.3)."
     },
+    "accent": {
+      "enum": [
+        "blue",
+        "cyan",
+        "rose"
+      ],
+      "description": "The orb's colour in Night (v0.49.0): blue (the default), cyan or rose. Alerts keep their own amber and red."
+    },
+    "startup": {
+      "type": "boolean",
+      "description": "The short start-up sequence when the hub opens (v0.49.0): real status lines, then the orb. On unless false."
+    },
     "earcons": {
       "enum": [
         "off",
@@ -99,8 +111,21 @@
         "deep"
       ]
     },
+    "second_mind": {
+      "description": "The slower half that thinks after each exchange and leaves notes for the voice (v0.52.0). opus = Opus 5.5 (default when absent), sonnet = Sonnet 5.5, off = no second mind.",
+      "type": "string",
+      "enum": [
+        "opus",
+        "sonnet",
+        "off"
+      ]
+    },
     "cloud_hearing": {
       "description": "Who writes down what he says (v0.25.0). true = ElevenLabs' live speech-to-text (fast on a busy laptop; the sound of what he says to Jarvis leaves the laptop). false or absent = the laptop's own model (nothing leaves). Falls back to the laptop by itself when ElevenLabs can't be used.",
+      "type": "boolean"
+    },
+    "expressive_voice": {
+      "description": "Which ElevenLabs model speaks for Jarvis (v0.32.0). true = Eleven v4 Turbo over the Text to Dialogue WebSocket (De Wet's pick at the voice audition of 2026-11-28). false or absent = Flash v2.5. Falls back to Flash by itself for a reply when v4 Turbo can't be reached.",
       "type": "boolean"
     },
     "memory_paused": {

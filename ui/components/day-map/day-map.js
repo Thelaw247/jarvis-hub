@@ -1,7 +1,7 @@
 // <jv-day-map .map=${window.data} .now=${Date} tiles="on|off"> — the map window's hero (R2, REACH §5.2): today's
 // places on campus with the route between them, in the HUD palette: dark land, faint roads, an ice route, the
 // pin it leads with brighter and the only one labelled. Under it, one supporting line ("Next: CHEM 142 lab 4 ·
-// Thorvaldson 173 · 1:30 pm").
+// Thorvaldson 130 · 1:30 pm").
 //  - Leads with `map.focus` (what he asked about) or else the next stop by the clock.
 //  - Draws at once from bundled vector data (campus.js): a hand-made, labelled schematic ("Schematic ·
 //    approximate"), never presented as an accurate map. Map tiles (CARTO's dark or light basemap without labels,
@@ -275,6 +275,6 @@ if (EXAMPLE) {
   stage(["stage-map-asked", "“Show me where my lab is” at 3:40 pm: the map leads with the lab, among other windows"], (s) => {
     const due = s.windows.find((w) => w.type === "countdown") || { id: "w-due-pps7", type: "countdown", title: "Due", ref: "due-pps7" };
     s.windows = [due, mapWindow({ focus: "d-chem" })]; s.approvals = [];
-    s.caption = { text: "CHEM 142 lab 4 is in Thorvaldson 173.", source: { kind: "jarvis", label: "Jarvis" }, ttl_ms: 600000 };
+    s.caption = { text: "CHEM 142 lab 4 is in Thorvaldson 130.", source: { kind: "jarvis", label: "Jarvis" }, ttl_ms: 600000 };
   });
 }

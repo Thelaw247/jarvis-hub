@@ -13,7 +13,7 @@ Latency: none; it uses the same SSE stream, and ElevenLabs streams alignment wit
 
 **M2. Arrivals, mornings, endings (new §8.1).** This is the biggest gap.
 - *Walk-in* (Laptop B unlock or input after ≥ 30 min idle, or the first wake in ≥ 2 h; no camera): leave standby, then at most **one greeting plus the one thing that changed**, spoken only if he's alone and outside quiet hours, otherwise visual only. "Evening. Lab four's draft is where you left it, at Results. Nothing new on Canvas." If nothing changed: "Evening." or silence.
-- *First wake of the day*, at most 3 facts with numbers first, and only when he wakes Jarvis or an alarm he set fires: "Morning, De Wet. Minus fourteen, minus twenty-two with the wind. CHEM at 8:30, Thorvaldson 159. Nothing due today."
+- *First wake of the day*, at most 3 facts with numbers first, and only when he wakes Jarvis or an alarm he set fires: "Morning, De Wet. Minus fourteen, minus twenty-two with the wind. CHEM at 8:30, Thorvaldson 1A56. Nothing due today."
 - *Wind-down* ("that's it for tonight", or the last block ends): "PPS 7 to question nine, lab draft through Results. Tomorrow starts with GE 122 at 9:30. Both are saved where you left them." Then fade to standby with the done arcs showing on the dial.
 Why: S1 (ready, one line); *(film)* the 2008 time/temperature/tide wake-up readout; *(film)* *Iron Man 2*'s "welcome home" plus one remark; peak-end (code of conduct #16).
 Rules: reads only; no "missed you", no streaks (C40).

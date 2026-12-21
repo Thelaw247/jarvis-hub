@@ -41,6 +41,7 @@ import { nowSummary, pane, windowContent, windowKicker } from "../now/widgets.js
 css(import.meta.url);
 
 const NOW_PANEL = { id: "__now", type: "now", size: "1x2", level: 1 };
+const RESIZED = 36;   // px a panel may change by before the board is laid out afresh
 // the smallest a grid row may get before windows are made smaller instead (canvas never scrolls)
 const MIN_ROW = { laptop: 160 };
 const MIN_ROW_DEFAULT = 200;  // (220 before the bottom band was reserved; 200 keeps three rows at 1440×900)
@@ -52,7 +53,10 @@ const HOVER_MS = 800;  // a deliberate hover clears a "since you looked" mark
 const GROW_MS = 2000;  // a window recalled within this long grows out of its Rail slot
 const EDGE = 20;  // the collage keeps this far from the canvas's edges and the orb
 const META = 28;  // room under each cluster panel for its footer line (below the ghost edges)
-const MAX_COVERED = 0.5;  // a cluster panel more hidden than this steps aside into the Rail (if one can)
+// a cluster panel more hidden than this steps aside into the Rail (if one can). v0.63.0 (his report of 21 Dec: six
+// task windows "piled on top of each other"): was 0.5, so a window could sit half under another; now only a sliver
+// (a footer under the window below) is allowed before the oldest steps aside.
+const MAX_COVERED = 0.1;
 const DRAG_START = 5;  // px the pointer must travel before a press becomes a drag (a click still opens the thing)
 const OFF_EDGE = 12;  // released this far outside the screen's window: it moves to the other one
 const MIN_W = 220, MIN_H = 120;  // the smallest he can size a window
@@ -99,11 +103,22 @@ export class WindowCanvas {
     document.addEventListener("jv-rail-recall", this.onRecall);
     this.onResize = () => { cancelAnimationFrame(this.resizing); this.resizing = requestAnimationFrame(() => { this.resized = true; this._fitSig = null; this.spots.clear(); this.redraw(); this.resized = false; }); };
     addEventListener("resize", this.onResize);
+    // v0.49.0: a panel that changes size by itself (a task's window filling with steps and then its answer, a
+    // "Why?" drawer opening) is noticed here, since nothing in the store says so. Checked a moment later, once.
+    this.sizes = typeof ResizeObserver === "function" ? new ResizeObserver(() => { clearTimeout(this._sizeT); this._sizeT = setTimeout(() => this.outgrown(), 140); }) : null;
+  }
+  /** Has a panel on the board changed size a lot since it was given its spot? Then lay the board out again. */
+  outgrown() {
+    if (!this.board) return;
+    const nodes = [...this.windows].concat(this.nowPanel && !this.nowPanel.hasAttribute("hidden") ? [[NOW_PANEL.id, this.nowPanel]] : []);
+    const moved = nodes.some(([id, n]) => { const was = this.spots.get(id); return was?.h && n.isConnected && (Math.abs(n.offsetHeight - was.h) > RESIZED || Math.abs(n.offsetWidth - was.w) > RESIZED); });
+    if (moved) { this._fitSig = null; this.redraw(); }
   }
   stop() {
     for (const [name, fn] of Object.entries(this.on)) this.host.removeEventListener(name, fn);
     document.removeEventListener("jv-rail-recall", this.onRecall);
     removeEventListener("resize", this.onResize);
+    this.sizes?.disconnect(); clearTimeout(this._sizeT);
     clearTimeout(this.hoverTimer); clearTimeout(this.focusTimer); cancelAnimationFrame(this._fitRaf);
   }
 
@@ -274,7 +289,8 @@ export class WindowCanvas {
     // the window Jarvis means goes first, then the Now card (on the hub), then the rest; ranks say what gives way first
     const count = s.windows.length;
     const panels = wins.map((w) => ({ ...w, size: sizeOf(w), level: w.id === lead || (w.type === "approval" && !w.fixed) ? 2 : 0, rank: s.windows.findIndex((x) => x.id === w.id) }));
-    const card = this.nowCard ? [{ ...NOW_PANEL, rank: count }] : [];
+    const quietNow = this.nowCard && !!nowSummary(s.now_card, new Set(shownElsewhere(wins, s))).quiet;   // nothing to tell: no Now panel
+    const card = this.nowCard && !quietNow ? [{ ...NOW_PANEL, rank: count }] : [];
     const ordered = panels.length ? [panels[0], ...card, ...panels.slice(1)] : card;
     // the collage has no rows: every window gets its own panel (the max-windows rule already holds)
     const fit = this.board ? { spots: [], rows: 0, sizes: new Map(), left: [] } : arrange(ordered, { maxRows: empty ? Infinity : this.maxRows() });
@@ -305,6 +321,7 @@ export class WindowCanvas {
         if (!win.fixed) node.setAttribute("window-id", win.id);  // fixed panels (phone) have no pin or close
         this.windows.set(win.id, node);
         this.canvas.append(node);  // arrangeDom() puts it in its place below
+        this.sizes?.observe(node);
         if (this.growFrom?.id === win.id && performance.now() - this.growFrom.at < GROW_MS) { grown.push([node, this.growFrom.rect]); this.growFrom = null; }
       }
       const kicker = windowKicker(win, s, things.get(win.ref), now);
@@ -374,7 +391,7 @@ export class WindowCanvas {
   layoutBoard(onCanvas, s, lead, again = false) {
     const root = document.documentElement;
     const nodes = onCanvas.map((w) => [w, this.windows.get(w.id)]).filter(([, n]) => n && !n.hasAttribute("leaving"));
-    if (this.nowPanel) nodes.push([{ id: NOW_PANEL.id, type: "now", fixed: true }, this.nowPanel]);  // the hub's Now card is one of the panels
+    if (this.nowPanel && !this.nowPanel.hasAttribute("hidden")) nodes.push([{ id: NOW_PANEL.id, type: "now", fixed: true }, this.nowPanel]);  // the hub's Now card is one of the panels
     const nodeOf = new Map(nodes.map(([w, n]) => [w.id, n]));
     const ids = new Set(nodes.map(([w]) => w.id));
     let gone = false;
@@ -418,6 +435,10 @@ export class WindowCanvas {
     // a window he placed is not the cluster's to place: the others are laid out as if it weren't there, and it
     // sits where he left it, on top of them if it must (a board with only his own windows has no cluster at all)
     const placed = (id) => this.held.get(id)?.x != null;
+    // v0.49.0: a panel that has grown or shrunk a lot since it was given its spot (a task's window filling with
+    // steps, then with its answer; a "Why?" drawer opening) no longer fits the gap it was given: lay them all out
+    // again, so one never ends up lying over another (his screenshot of 13 Dec)
+    if (nodes.some(([w, n]) => { const was = this.spots.get(w.id); return was?.h && (Math.abs(n.offsetHeight - was.h) > RESIZED || Math.abs(n.offsetWidth - was.w) > RESIZED); })) this.spots.clear();
     const panels = order.filter(([w]) => !placed(w.id)).map(([w, n]) => ({ id: w.id, w: n.offsetWidth, h: n.offsetHeight, centre: roles.get(w.id) === "media", prev: this.spots.get(w.id) }));
     const spots = panels.length ? cluster(panels, { area, keepOut, foot: META }) : [];
     for (const spot of spots) {
@@ -427,7 +448,7 @@ export class WindowCanvas {
       n.style.setProperty("--z", String(spot.z));
       n.dataset.col = String(spot.col);
       if (spot.h < want.h && !this.held.get(spot.id)?.h) n.style.height = `${spot.h}px`;
-      this.spots.set(spot.id, { x: spot.x, y: spot.y });  // its top-left corner
+      this.spots.set(spot.id, { x: spot.x, y: spot.y, w: n.offsetWidth, h: n.offsetHeight });  // its top-left corner, and the size it had then
     }
     for (const [w, n] of order) {
       if (!placed(w.id)) continue;
@@ -478,11 +499,17 @@ export class WindowCanvas {
       this.nowHero = Object.assign(document.createElement("h3"), { className: "jv-pane__title" });
       this.nowPanel.append(pane("title", this.nowHero, " ", [document.createElement("jv-now-card")]));
       this.canvas.append(this.clock, this.nowPanel);
+      this.sizes?.observe(this.nowPanel);
     }
     this.clock.hidden = !empty;
     if (!this.board) for (const k of ["left", "top", "width", "max-height", "height", "--z"]) this.nowPanel.style.removeProperty(k);
     const hide = shownElsewhere(onCanvas, s), sum = nowSummary(s.now_card, new Set(hide));
     Object.assign(this.nowPanel.querySelector("jv-now-card"), { hide: hide.join(" "), card: s.now_card });
+    // v0.49.0: nothing next, nothing flagged: no panel, just the clock and the orb. v0.63.0 (his report of 21 Dec: "the
+    // default card about the events right now didn't disappear"): while Jarvis has his own windows up the Now window
+    // makes way for them; it comes back when the board is clear (what's next stays on the Rail and the status line)
+    const working = this.board && onCanvas.some((w) => !w.fixed);
+    this.nowPanel.toggleAttribute("hidden", !!sum.quiet || working);
     if (this.nowHero.textContent !== sum.hero) this.nowHero.textContent = sum.hero;
     this.nowHero.classList.toggle("jv-pane__title--number", !!sum.number);
     const line = this.nowPanel.querySelector(".jv-pane__line");

@@ -88,7 +88,8 @@ def test_the_background_pass_only_notices_and_jarvis_offers_once_and_he_decides(
     assert run(store.standing()) == [] and bus.sent == []            # nothing was saved, nothing was shown as remembered
     block = run(learner.recall("what is due this week"))
     assert "# Worth offering to remember" in block and "- Never book anything before nine in the morning" in block
-    assert "Worth offering" not in run(learner.recall("what is due this week"))                                 # offered once, not nagged
+    learner.heard("what is due this week", "Two things, sir. Shall I remember that you never book before nine?")
+    assert "Worth offering" not in run(learner.recall("what is due this week"))                                 # asked once, not nagged
     assert run(learner.learn("what's the weather like today then", "Cold.")) == []                             # a broken answer notices nothing
     said = run(learner.save("Never book anything before nine in the morning", "procedure", his_words="yes"))    # he said yes
     assert said.startswith("Saved in memory") and run(store.standing()) == ["Never book anything before nine in the morning"]
@@ -168,3 +169,47 @@ def test_the_core_wires_the_learner_and_the_hubs_forget_button(tmp_path):
         bad = client.post("/api/act", json={"action": "forget", "target": "x", "args": {}}).json()
         assert bad["ok"] is False and "Nothing was changed" in bad["message"]
         assert client.post("/api/act", json={"action": "forget", "target": "f-424242", "args": {}}).json()["ok"] is True
+
+def test_what_he_asks_outright_to_remember_is_kept_in_his_third_person():
+    """v0.60.0: he says "remember ..." and the talker only says "Noted.": the turn keeps his words itself."""
+    from jarvis.core.learning import outright
+
+    assert outright("remember my lab partner is Sam") == ("His lab partner is Sam.", "fact")
+    assert outright("I've decided to drop the philosophy elective, remember that") == ("He's decided to drop the philosophy elective.", "decision")
+    assert outright("remember I promised Alex my circuit notes by Monday")[1] == "commitment"
+    assert outright("from now on, never book anything for me before ten")[1] == "procedure"
+    for not_it in ("remember to take a break at nine", "do you remember my lab partner", "what did I ask you to remember?",
+                   "remember when we fixed the mic", "Sam's my lab partner"):
+        assert outright(not_it) is None, not_it
+
+
+def test_noted_without_the_call_still_keeps_his_words(store, run):
+    """v0.60.0: the talker said "Noted." and called nothing; his words were the yes, so the turn keeps them."""
+    learner = Learner(store, Keyed(), Bus(), Settings())
+
+    async def turn():
+        learner.heard("remember my lab partner is Sam", "Noted.")
+        await asyncio.gather(*list(learner._tasks))
+    run(turn())
+    assert "His lab partner is Sam" in run(learner.recall("who is my lab partner again"))
+    assert learner.offers == []                                   # kept, so nothing is offered back to him
+
+
+def test_what_he_told_rides_in_every_prompt_dated_promises_first(store, run):
+    """v0.61.0: recall matches words; the known lines let the talker read his whole story (Bar level 7)."""
+    learner = Learner(store, Keyed(), Bus(), Settings())
+    run(learner.save("His lab partner is Sam", "fact"))
+    run(learner.save("Promised Riley he would proofread her memo", "commitment"))
+    run(learner.save("Prefers the questions opened before the solutions", "preference"))
+    lines = run(store.known())
+    assert lines[0].endswith("Promised Riley he would proofread her memo") and ": " in lines[0]     # dated, promises first
+    assert any(x.endswith("His lab partner is Sam") for x in lines)
+    assert not any("questions opened" in x for x in lines)                                          # his rules stay in standing
+
+
+def test_the_known_lines_reach_the_card_memory_builds(store, run):
+    """Review of round 8: with memory on, the now card's text comes from memory's own card; it carries them too."""
+    from jarvis.memory.model import NowContext
+
+    run(store.rebuild_now_card(NowContext(known=["Nov 12: Promised Riley he would proofread her memo"])))
+    assert "Known: Nov 12: Promised Riley he would proofread her memo" in run(store.now_card_text())

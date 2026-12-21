@@ -119,7 +119,7 @@ class Orb extends Jv {
     orbs.delete(this);
     leave(this);
     this._io?.unobserve(this);
-    for (const t of ["_wakeT", "_pulseT", "_dockT"]) clearTimeout(this[t]);
+    for (const t of ["_wakeT", "_pulseT", "_dockT", "_flashT"]) clearTimeout(this[t]);
   }
 
   /** The state as given (for older callers); unknown values read as idle. */
@@ -328,6 +328,7 @@ class Orb extends Jv {
       return;
     }
     if (on) {
+      this.beat("flash", "", 440, "_flashT");   // v0.45.0: one short flash as he acts (Huw's ring does it as it docks)
       this.dataset.dock = "retract";
       this._dockT = setTimeout(() => {
         this.dataset.dock = "slide";

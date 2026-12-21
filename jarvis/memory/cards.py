@@ -201,10 +201,13 @@ def build_now_card(conn: sqlite3.Connection, now: str, ctx: NowContext | None = 
     lines += [f"Note: {line}" for line in ctx.notes[:2]]
     lines += list(ctx.names[:2])
     lines += [f"Remember: {line}" for line in ctx.prefs[:8]]
+    lines += [f"Known: {line}" for line in getattr(ctx, "known", [])[:80]]     # v0.61.0: what he told, dated
     lines += [f"Ready: {r['text']}" for r in ctx.ready_to_offer[:3]]
     if card["flag"]:
         lines.append(f"Flag: {card['flag']['text']}")
-    lines += [f"Gap: {g}" for g in gaps[:3]]
+    # v0.51.0: only what he can act on is read to the voice. The Unsorted count is Jarvis's own filing (15 Dec: he
+    # greeted him with "seven items are waiting in Unsorted" and could not say what they were). The hub still shows it.
+    lines += [f"Gap: {g}" for g in list(ctx.gaps)[:3]]
     lines += [f"Waiting for your yes: {w}" for w in ctx.waiting_for_yes[:3]]
     return card, "\n".join(lines)
 

@@ -83,12 +83,15 @@ class MemoryStore:
             await self._queue.put(None)
             await self._task
         loop = asyncio.get_running_loop()
+        # v0.61.2: let reads already running finish, and drop the ones not started, BEFORE their connections are
+        # closed. In the old order a read arriving during close waited forever for a connection that was gone, and
+        # shutdown waited forever for that read (the core's tests hung on it; so could his laptop's exit).
+        await loop.run_in_executor(None, lambda: self._rexec.shutdown(wait=True, cancel_futures=True))
         while not self._pool.empty():
             self._pool.get().close()
         if self._wconn is not None:
             await loop.run_in_executor(self._wexec, self._wconn.close)
         self._wexec.shutdown()
-        self._rexec.shutdown()
 
     async def __aenter__(self) -> MemoryStore:
         return await self.start()
@@ -265,6 +268,11 @@ class MemoryStore:
             self._now_ctx = context
         ctx_now = self._now_ctx
         return await self._write(lambda ctx: cards.store_now_card(ctx.conn, ctx.now, ctx_now))
+
+    async def known(self, limit: int = 80) -> list[str]:
+        """What he has told Jarvis about his life, dated (views.known_lines). Read-only."""
+        from . import views  # noqa: PLC0415
+        return await self._read(views.known_lines, limit)
 
     async def standing(self, limit: int = 8) -> list[str]:
         """His preferences, rules and corrections as prompt lines (views.standing_lines). Read-only."""

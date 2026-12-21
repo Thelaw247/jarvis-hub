@@ -1,8 +1,10 @@
 // What the orb shows, worked out from the store (contracts v2, note 13). One place, so the corner orb, the big
 // ambient orb, the phone and the strip always agree.
 //   state  the orb_state's own state, except: idle with nobody here (presence.here === false) is standby
-//   alert  the orb_state's own alert, else "crit" while a thing on the Rail is critical (never a tier-2 thing
-//          when others may see the screen)
+//   alert  the orb_state's own alert and nothing else: red or amber on the orb means something is wrong with
+//          JARVIS (his decision of 2026-11-28). Overdue work no longer colours him.
+//   wants  the thing on the Rail that is critical (overdue), as { title, detail }, for the quiet line beside or
+//          under the orb; never a tier-2 thing when others may see the screen. null when nothing is.
 //   wake   on a wake (listening with last_wake): "full" for the first wake of the day or after ≥ 4 h away,
 //          "tighten" otherwise; null when the event says nothing (the orb then plays its short default)
 import { wakeKind } from "../components/orb/orb-parts.js";
@@ -12,10 +14,10 @@ export function orbView(s = store.state, now = store.now()) {
   const orb = s.orb || { state: "idle" };
   const state = orb.state === "idle" && s.presence?.here === false ? "standby" : orb.state;
   const shared = !!(s.presence?.others || s.ui?.ambient);
-  const critical = Object.values(s.rail?.slots || {}).some((slot) => (slot.items || []).some((i) => i.state === "critical" && !(shared && i.tier === 2)));
-  const alert = orb.alert === "warn" || orb.alert === "crit" ? orb.alert : critical ? "crit" : null;
+  const wants = Object.values(s.rail?.slots || {}).flatMap((slot) => slot.items || []).find((i) => i.state === "critical" && !(shared && i.tier === 2)) || null;
+  const alert = orb.alert === "warn" || orb.alert === "crit" ? orb.alert : null;
   const wake = orb.state === "listening" && "last_wake" in orb ? wakeKind(orb.last_wake, now) : null;
-  return { state, alert, wake };
+  return { state, alert, wake, wants };
 }
 
 /** Put the store's orb on a <jv-orb>: the wake beat first (it must be known before the state changes). */

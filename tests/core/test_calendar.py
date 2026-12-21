@@ -59,7 +59,7 @@ def composio(events, accounts=1, seen=None):
 
 
 EVENTS = [
-    {"summary": "CHEM 142 Lab", "location": "Thorvaldson 1B10\nSaskatoon", "status": "confirmed",
+    {"summary": "CHEM 142 Lab", "location": "Thorvaldson 1A30\nSaskatoon", "status": "confirmed",
      "start": {"dateTime": "2026-11-20T13:30:00-06:00"}, "end": {"dateTime": "2026-11-20T16:20:00-06:00"}},
     {"summary": "GE 122 Lecture", "location": "ARTS 101",
      "start": {"dateTime": "2026-11-20T14:30:00Z"}, "end": {"dateTime": "2026-11-20T15:50:00Z"}},   # 8:30 his time
@@ -84,7 +84,7 @@ def test_events_come_back_in_order_in_his_time_with_rooms():
     assert [e.line() for e in events] == [
         "Fri 20 Nov · all day · Laundry",
         "Fri 20 Nov · 8:30 AM–9:50 AM · GE 122 Lecture · ARTS 101",
-        "Fri 20 Nov · 1:30 PM–4:20 PM · CHEM 142 Lab · Thorvaldson 1B10",
+        "Fri 20 Nov · 1:30 PM–4:20 PM · CHEM 142 Lab · Thorvaldson 1A30",
     ]
 
 
@@ -334,5 +334,5 @@ def test_canvas_needing_sign_in_tells_jarvis_what_to_do(tmp_path):
 
     ctx = SimpleNamespace(canvas=Canvas(), documents=None)
     for call in (find.run({"query": "due this week"}, ctx), read.run({"link": "/courses/1"}, ctx)):
-        with pytest.raises(ToolError, match="Call sign_in with site canvas"):
+        with pytest.raises(ToolError, match="Only on his yes, call sign_in with site canvas"):
             asyncio.run(call)

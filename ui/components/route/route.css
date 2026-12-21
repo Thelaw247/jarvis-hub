@@ -1,0 +1,12 @@
+/* The route window: the distance and time as the hero, the two names, the line of the route. Nothing moves. */
+.jv-route { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 8px; height: 100%; min-height: 0; min-width: 0; }
+.jv-route__hero { margin: 0; font: 600 30px/34px var(--font-display, var(--font-ui)); color: var(--text); }
+.jv-route__dot { color: var(--text-3); }
+.jv-route__ends { margin: 0; display: flex; flex-wrap: wrap; gap: 6px; font: 400 13px/18px var(--font-ui); color: var(--text-2); min-width: 0; }
+.jv-route__ends b { color: var(--text); font-weight: 500; }
+.jv-route__map { width: 100%; height: 100%; min-height: 120px; display: block; }
+.jv-route__line { fill: none; stroke: var(--orb-line); stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; stroke-width: 2.2px; }
+.jv-route__glow { fill: none; stroke: var(--orb-beam, var(--orb)); stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; stroke-width: 9px; opacity: 0.45; }
+.jv-route__start { fill: var(--bg-1); stroke: var(--orb-line); stroke-width: 2.2px; vector-effect: non-scaling-stroke; }
+.jv-route__end { fill: var(--orb-beam, var(--orb)); stroke: var(--orb-line); stroke-width: 2.2px; vector-effect: non-scaling-stroke; }
+.jv-route__foot { margin: 0; display: flex; justify-content: space-between; align-items: center; gap: 10px; }

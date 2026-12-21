@@ -55,7 +55,12 @@ def test_persona_sounds_like_jarvis_not_a_chatbot():
     replies = [line.split(":", 1)[1].strip() for line in examples.splitlines() if line.startswith("Jarvis:")]
     assert len(replies) >= 10
     assert all(len(r.split()) <= 20 for r in replies)                          # short, like the films
-    assert sum("sir" in r for r in replies) >= len(replies) // 2               # "sir" is part of the voice
+    sirs = sum("sir" in r for r in replies)
+    assert 2 <= sirs <= len(replies) // 2 + 0 and all(r.count("sir") <= 1 for r in replies)   # v0.29.3: seasoning, not punctuation
+    assert "one reply in three" in PERSONA and "Giving the voice something to play" in PERSONA
+    for part in ("# Holding a conversation", "Follow the thread", "# When he wants a coach", "Two gears"):   # v0.30.0
+        assert part in PERSONA
+    assert "never makes small talk" not in PERSONA and sum(r.endswith("?") for r in replies) >= 3   # he may ask now
     for banned in ("!", "happy to help", "what can i do", "how can i help", "anything else", "great question"):
         assert all(banned not in r.lower() for r in replies)
 

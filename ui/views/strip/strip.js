@@ -32,7 +32,7 @@ export function stripView(s = store.state) {
   const critical = views.flatMap((x) => x.items).find((i) => i.state === "critical") || null;
   const v = orbView(s);
   const state = s.settings?.muted && v.state !== "offline" ? "muted" : v.state;
-  const alert = v.alert || (critical ? "crit" : null);
+  const alert = v.alert;   // v0.33.0: the orb is red only for Jarvis's own trouble; the overdue thing is the line below
   const worst = worstOf(views.filter((x) => x.worst).map((x) => ({ state: x.worst })));
   return {
     game: inGame(s), state, alert, critical, worst,
@@ -121,7 +121,7 @@ registerScene("strip", { path: "/strip", size: "strip", about: "Laptop A strip: 
 registerScene("strip-waiting", { path: "/strip", size: "strip", about: "Something waiting for a yes", patch: (s) => { s.orb = { state: "waiting", countdown_s: 7, window_s: 10 }; } });
 registerScene("strip-muted", { path: "/strip", size: "strip", about: "Muted", patch: (s) => { quiet(s); s.settings.muted = true; s.orb = { state: "muted" }; } });
 registerScene("strip-standby", { path: "/strip", size: "strip", about: "Nobody at the hub: Standby", patch: (s) => { quiet(s); s.presence = { here: false, others: false }; } });
-registerScene("strip-critical", { path: "/strip", size: "strip", about: "Something critical: a red ring, Critical, and the thing named", patch: (s) => { quiet(s); overdue(s); } });
+registerScene("strip-critical", { path: "/strip", size: "strip", about: "Something overdue: the thing named on the line, with its red mark; the orb keeps its own colour", patch: (s) => { quiet(s); overdue(s); } });
 registerScene("strip-game", { path: "/strip", size: "strip", about: "Game mode: hidden", patch: (s) => { s.settings.game_mode = "on"; } });
 registerScene("strip-game-critical", { path: "/strip", size: "strip", about: "Game mode with something critical: only that shows", patch: (s) => { quiet(s); overdue(s); s.settings.game_mode = "on"; } });
 registerScene("strip-after-game", { path: "/strip", size: "strip", about: "After game mode: one still line of what came in while he played", patch: (s) => {

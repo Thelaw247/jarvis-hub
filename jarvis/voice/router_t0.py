@@ -46,6 +46,36 @@ _TIMER_SET = [
     re.compile(rf"^(?:set )?(?:a |an )?{_DUR} timer$"),
     re.compile(rf"^(?:remind me in|wake me in) {_DUR}$"),
 ]
+# How he ends a conversation (v0.38.0, JARVIS_DESIGN_PRESENCE.md section 4). A closing is said outright and gets one
+# short line back; a thank-you or a bare "okay" after a finished exchange is a pre-closing and gets silence. Both
+# only when they are the whole of what he said.
+_SOFT = r"(?:ok|okay|alright|all right|right|perfect|great|good|cool|awesome|lovely|nice|got it|sounds good|thats good|thats great)"
+_ANSWER = r"(?:no|nope|nah|yeah|yep|yes)"
+_THANKS = r"(?:thanks|thank you|cheers|thanks a lot|thank you very much|thanks so much|thank you so much|much appreciated|appreciate it)"
+_END = r"(?:for now|for today|for tonight|then|jarvis|sir|mate|buddy|man|i think)"
+_CLOSE = re.compile(
+    rf"^(?:hey\s+)?(?:jarvis\s+)?(?:(?:{_SOFT}|{_ANSWER}|{_THANKS}|and|so|well)\s+)*"
+    r"(?:thats all|that is all|thatll be all|that will be all|that would be all|thats everything|that is everything"
+    r"|thats all i need(?:ed)?|nothing else|were done(?: here)?|we are done(?: here)?|(?P<night>good ?night|night night)"
+    r"|goodbye|good bye|bye(?: bye)?|see you(?: later| tomorrow)?|talk (?:to you )?later|you can go(?: now)?|go to sleep"
+    r"|you can sleep(?: now)?|dismissed|thats it for (?:now|today|tonight)"
+    rf"|{_THANKS}\s+thats it|thats it\s+{_THANKS})"
+    rf"(?:\s+(?:{_END}|{_THANKS}))*$")
+_PRECLOSE = re.compile(rf"^(?:jarvis\s+)?(?:(?:{_SOFT})\s+)*(?:{_THANKS}|{_SOFT})(?:\s+(?:{_END}|{_THANKS}))*$")
+CLOSE_S, PRECLOSE_S = 0.6, 3.0   # how long the window stays awake after his closing, and after a thank-you
+
+
+def plain(text: str) -> str:
+    """Lowercase without punctuation, and nothing stripped: a closing is judged on everything he said."""
+    return _SPACES.sub(" ", _PUNCT.sub(" ", text.lower().replace("'", "").replace("’", ""))).strip()
+
+
+def sign_off(now: datetime, night: bool = False) -> str:
+    if night or now.hour >= 22 or now.hour < 4:
+        return "Good night, sir."
+    return "Good evening, sir." if now.hour >= 18 else "Very good, sir."
+
+
 _OPEN = re.compile(r"^(?:open|pull up|bring up|show me|show|put up) (?:the |my )?(.+)$")
 _NOT_A_THING = re.compile(r"\b(?:what|whats|how|why|when|who|where|which|if)\b")  # a question, not a thing
 
@@ -104,6 +134,7 @@ class RouterT0:
         approvals: ApprovalBox | None = None,
         approval_window_s: float = 10.0,
         resolve_open: Callable[[str], str | None] | None = None,
+        asked: Callable[[], bool] | None = None,
     ) -> None:
         import time
 
@@ -112,6 +143,7 @@ class RouterT0:
         self._approvals = approvals
         self._window = approval_window_s
         self._resolve_open = resolve_open
+        self._asked = asked   # did Jarvis's last reply ask him something? Then "okay" is his answer, not a closing
 
     def route(self, text: str) -> RouteResult | None:
         """T0, < 50 ms (measured ~10-30 us). Returns None for anything the talker should answer."""
@@ -131,6 +163,14 @@ class RouterT0:
                     reply[ans.answer],
                     safe_on_partial=False,
                 )
+        said = plain(text)
+        m = _CLOSE.match(said)
+        if m:   # "that's all", "goodnight": one line, then the mic is let go
+            return RouteResult("close", Command("linger", {"s": CLOSE_S}), sign_off(self._now(), bool(m.group("night"))),
+                               safe_on_partial=False)
+        if _PRECLOSE.match(said) and self._asked is not None and not self._asked():
+            # "thanks", "perfect": nothing more is said, and a few quiet seconds later the mic is let go
+            return RouteResult("preclose", Command("linger", {"s": PRECLOSE_S}), None, safe_on_partial=False)
         if _TIME.match(t):
             return RouteResult("time", None, say_time(self._now()))
         if _TIMER_CANCEL.match(t):

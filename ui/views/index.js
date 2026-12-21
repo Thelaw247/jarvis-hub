@@ -12,6 +12,8 @@ import "./phone/phone.js";        // V08
 import "./reader/reader.js";      // N6: /read/<thread id> (registers its own route)
 import "./reach/reach.js";        // R3: /controls/reach and /activity/tasks (register their own routes)
 import "./keys/keys.js";          // K2: /controls/keys (registers its own route)
+import "./log/log.js";            // v0.49.0: /log, the live log for a second screen
+import "./desk/desk.js";          // v0.49.0: /desk, the desk display
 
 router.register("/now", "jv-view-now", "now", "Now");
 router.register("/today", "jv-view-today", "today", "Today");
@@ -21,5 +23,7 @@ router.register("/controls", "jv-view-controls", "controls", "Controls");
 router.register("/debug", "jv-view-placeholder", "controls", "Event log");
 router.register("/controls/hood", "jv-view-hood", "controls", "Under the hood");
 router.register("/strip", "jv-view-strip", "now", "Strip");
+router.register("/log", "jv-view-log", "activity", "Live log");
+router.register("/desk", "jv-view-desk", "now", "Desk display");
 router.register("/life/memory", "jv-view-memory", "life", "Everything Jarvis knows");
 router.register("/life/unsorted", "jv-view-unsorted", "life", "Unsorted");

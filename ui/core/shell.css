@@ -111,3 +111,19 @@ a.jv-chrome__demo { text-decoration: none; }
 
 /* plants can be turned off in Controls */
 :root[data-plants="off"] jv-plant { display: none; }
+
+/* v0.49.0: bare screens for a second display (the live log at #/log, the desk display at #/desk): the view alone */
+:root[data-bare] .jv-chrome, :root[data-bare] .jv-foot, :root[data-bare] .jv-dock, :root[data-bare] .jv-ambient, :root[data-bare] #toasts { display: none; }
+:root[data-bare] #stage { padding: 0; overflow: hidden; }
+:root[data-bare] body { grid-template-rows: minmax(0, 1fr); }
+
+/* v0.49.0: the start-up sequence. Over everything, takes no clicks; lines appear, then one fade. */
+.jv-startup { position: fixed; inset: 0; z-index: 2000; pointer-events: none; background: var(--bg-0); opacity: 1; transition: opacity 360ms var(--ease-out, ease-out); display: grid; align-content: start; padding: 7vh 6vw; }
+.jv-startup[data-out] { opacity: 0; }
+.jv-startup__lines { margin: 0; font: 400 15px/26px var(--font-mono, var(--font-ui)); letter-spacing: 0.08em; color: var(--text-2); white-space: pre-wrap; }
+.jv-startup__lines span:first-child { color: var(--text); }
+.jv-startup__lines span:last-child { color: var(--orb-beam, var(--orb)); }
+
+/* v0.63.0: the version, always visible: tiny, still, out of the way (bottom-right, under everything that matters) */
+.jv-version { position: fixed; right: 10px; bottom: 6px; z-index: 1; pointer-events: none; font: var(--telemetry); color: var(--text-3); opacity: 0.8; }
+:root[data-size="strip"] .jv-version { display: none; }

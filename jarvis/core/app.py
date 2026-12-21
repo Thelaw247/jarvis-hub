@@ -8,6 +8,7 @@
                            every other action still answers safely, changing nothing
   POST /api/demo/{cmd}     404: there is no demo on the core
   GET  /api/thumb/{key}    404 until pictures are served from the core
+  GET  /api/task-picture/{key}  a small picture of something a research found (v0.47.0)
   GET  /api/file/{id}      404 until files are served from the core
 
 These are the routes `jarvis_hub/server.py` serves in demo mode, with the same shapes, so the hub's H5 live mode
@@ -19,6 +20,7 @@ import asyncio
 import contextlib
 import json
 import os
+import threading
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -112,6 +114,10 @@ def build_core(config: Config) -> Core:
 
     core.health.register("queue", queue_check)
     core.health.register("api", lambda: ("ok", {"clients_n": core.sse_clients}))
+    from jarvis.core import fetch  # noqa: PLC0415 - standard library only
+
+    # 21 Dec: can this laptop get new code by itself? (Laptop A had no GitHub key and sat on v0.53.0 unnoticed)
+    core.health.register("updates", lambda: fetch.status(config.root))
     return core
 
 
@@ -125,6 +131,31 @@ async def _start_memory(config: Config):
     except Exception as e:
         log.warning("memory.not_started", error=type(e).__name__)
         return None
+
+
+async def _keep_warming(voice, tries: int = 24, every_s: float = 5.0) -> None:
+    """Load the voice models in the background, trying again for two minutes if something is not there yet at start
+    (the keys, say) or a load fails. The log says why a try did not start, as a short reason, never more."""
+    said = ""
+    for _ in range(tries):
+        with contextlib.suppress(Exception):
+            if getattr(voice, "_parts", None) is not None:
+                return
+            reason = voice.missing()
+            if not reason:
+                load = getattr(voice, "_load", None)
+                if load is None or (load.done() and (load.cancelled() or load.exception() is not None)):
+                    voice._load = None           # a load that failed is tried again, not left as it fell
+                    voice.preload()
+            elif reason != said:
+                said = reason
+                log.info("voice.preload_waiting", reason=reason[:60])
+        await asyncio.sleep(every_s)
+
+
+def _warm_agent() -> None:
+    with contextlib.suppress(Exception):
+        import claude_agent_sdk  # noqa: F401, PLC0415 - only to have it loaded before he first asks for research
 
 
 def create_app(config: Config | None = None, *, log_to_stderr: bool = True, key_backend=None) -> FastAPI:
@@ -153,7 +184,9 @@ def create_app(config: Config | None = None, *, log_to_stderr: bool = True, key_
             await toolkit.start()
         voice = getattr(app.state, "voice", None)
         if voice is not None and config.voice_preload:
-            voice.preload()  # models load in the background; the first client waits only if it's very quick
+            # v0.47.0: until they are really in. One try at start was not enough on his laptop: on 10, 11 and 13 Dec the
+            # models were only loaded when the first voice window connected, 8 to 12 s of his first "hey Jarvis".
+            app.state.voice_warm = asyncio.create_task(_keep_warming(voice), name="jarvis-voice-warm")
         log.info("core.started", version=config.version, port=config.port, ms=(time.perf_counter() - t_start) * 1000,
                  count=core.queue.recovered)
         learner = None
@@ -163,6 +196,14 @@ def create_app(config: Config | None = None, *, log_to_stderr: bool = True, key_
             learner = toolkit.learner = Learner(memory, toolkit.keyed, core.bus, settings)
             if voice is not None:
                 voice.learner = learner
+        reasoner = None
+        if toolkit is not None and voice is not None:   # v0.52.0: the second mind thinks after each exchange
+            from jarvis.reach import jobs  # noqa: PLC0415
+
+            from .reasoner import Reasoner  # noqa: PLC0415
+
+            reasoner = voice.reasoner = Reasoner(toolkit.keyed, settings, situation=lambda: voice.now_card(notes=False),
+                                                 lessons=lambda: jobs.lessons(voice.root))
 
             async def forget_fact(target: str, args: dict) -> dict:   # the Memory page's Forget on one fact
                 number = target.rsplit("-", 1)[-1]
@@ -173,13 +214,19 @@ def create_app(config: Config | None = None, *, log_to_stderr: bool = True, key_
                 return {"ok": True}
 
             core.actions.handle("forget", forget_fact)
+        if toolkit is not None and getattr(toolkit.browser, "warm", None) is not None:
+            app.state.browser_warm = asyncio.create_task(toolkit.browser.warm())   # v0.29.1: off his first Canvas call
         feed = None
         if config.hub_feed and toolkit is not None:   # v0.18.0: the hub is no longer empty
             from .hub_feed import HubFeed  # noqa: PLC0415
 
             feed = app.state.feed = HubFeed(core.bus, config.root, classes=toolkit.classes, calendar=toolkit.calendar, memory=memory,
                                                rail=lambda: core.state.state["rail"])
-            toolkit.refresh_hub = feed.refresh_day   # a tool that changes class data (mark_done) redraws the hub at once
+            async def redraw() -> None:   # a tool that changes class data (mark_done) or the life map redraws the hub at once
+                await feed.refresh_day()
+                await feed.refresh_tree()
+
+            toolkit.refresh_hub = redraw
             with contextlib.suppress(Exception):
                 await feed.start()
             if voice is not None:
@@ -187,14 +234,34 @@ def create_app(config: Config | None = None, *, log_to_stderr: bool = True, key_
             if learner is not None:
                 learner.after_save = feed.refresh   # a new memory shows on the hub and in the now card at once
         load_watch = asyncio.create_task(review_wiring.watch_load(app))   # review recording: idle unless it's on
+        from . import (  # noqa: PLC0415 - new code on disk: restart cleanly at a quiet moment (13 Dec)
+            REPO,
+            updates,
+        )
+
+        def busy() -> bool:
+            parts = getattr(getattr(app.state, "voice", None), "_parts", None) or {}
+            s = parts.get("session")
+            if s is not None and (s.user_turn or s.responding or s.bot_speaking or getattr(s, "live_turn", None)
+                                  or getattr(s, "finalizing", None)):
+                return True
+            runner = getattr(toolkit, "tasks", None)
+            return any(t.state == "running" for t in (getattr(runner, "tasks", None) or {}).values())
+
+        update_watch = asyncio.create_task(updates.watch(REPO, config.version, busy), name="jarvis-update-watch")
         try:
             yield
         finally:
+            update_watch.cancel()
             load_watch.cancel()
+            if getattr(app.state, "voice_warm", None) is not None:
+                app.state.voice_warm.cancel()
             if feed is not None:
                 await feed.stop()
             if learner is not None:
                 await learner.aclose()
+            if reasoner is not None:
+                await reasoner.aclose()
             core.bus.publish("core.stopping", {})
             if getattr(app.state, "voice", None) is not None:
                 await app.state.voice.aclose()
@@ -252,6 +319,20 @@ def create_app(config: Config | None = None, *, log_to_stderr: bool = True, key_
         if entry is None:
             raise HTTPException(404, "That window is gone.")
         return HTMLResponse(made.document(entry, request.query_params.get("theme", "night")), headers=made.HEADERS)
+
+    @app.get("/api/task-picture/{key}")
+    async def task_picture(key: str, request: Request):
+        """A small picture of something a research found: a copy Jarvis saved again himself, never the file as it
+        arrived (jarvis/tasks/pictures.py). Paired hubs only; only exact keys of his own making; always a JPEG."""
+        from fastapi.responses import FileResponse  # noqa: PLC0415
+
+        from jarvis.tasks import pictures  # noqa: PLC0415
+
+        paired(request)
+        path = pictures.picture_path(config.root, key)
+        if path is None:
+            raise HTTPException(404, "No picture for that.")
+        return FileResponse(path, media_type="image/jpeg", headers=pictures.HEADERS)
 
     @app.get("/api/state")
     async def state(request: Request) -> JSONResponse:
@@ -319,6 +400,7 @@ def create_app(config: Config | None = None, *, log_to_stderr: bool = True, key_
     hub_settings.reflect(core, settings, "muted", False)   # a restart always starts with the mic on
     hub_settings.follow(core, settings, "muted", voice.set_muted)        # the hub's Microphone switch
     voice.on_muted = lambda muted: hub_settings.reflect(core, settings, "muted", muted)   # "mute the microphone"
+    voice.trouble = lambda: core.health.light == "red"   # v0.33.0: the orb glows red for Jarvis's own trouble only
     brain = settings.hub().get("voice_brain")
     if brain in BRAINS:
         voice.brain = brain                                                 # his choice, as he left it
@@ -327,13 +409,31 @@ def create_app(config: Config | None = None, *, log_to_stderr: bool = True, key_
     voice.cloud_hearing = settings.hub().get("cloud_hearing") is True       # off unless he turned it on
     hub_settings.reflect(core, settings, "cloud_hearing", voice.cloud_hearing)
     hub_settings.follow(core, settings, "cloud_hearing", voice.set_cloud_hearing)   # ElevenLabs hears, or this laptop
+    voice.expressive_voice = settings.hub().get("expressive_voice") is True  # off unless he turned it on (v0.32.0)
+    hub_settings.reflect(core, settings, "expressive_voice", voice.expressive_voice)
+    hub_settings.follow(core, settings, "expressive_voice", voice.set_expressive_voice)   # Eleven v4 Turbo, or Flash
     core.health.register("voice", voice.check)
     app.state.toolkit = None
     if config.tools:  # Jarvis's tools (JARVIS_DESIGN_TOOLS.md): the voice brain gets them; tasks report back
         from .toolkit import Toolkit  # noqa: PLC0415
 
         app.state.toolkit = Toolkit(config.root, core.bus, core.keys, voice=voice)
+        with contextlib.suppress(Exception):   # v0.39.0: the index of his files, live from now on
+            from jarvis.reach import files as his_files  # noqa: PLC0415
+            from jarvis.reach import index as file_index  # noqa: PLC0415
+
+            file_index.use(file_index.Index(his_files.places())).start()
+        with contextlib.suppress(Exception):   # v0.41.0: the list of his apps is kept ready, so opening one never waits
+            from jarvis.reach import apps as his_apps  # noqa: PLC0415
+
+            his_apps.warm()
+        # v0.46.0: the agent package behind research and the thinking gear is loaded now, in a thread. Loaded at its
+        # first use it held the whole core still for about five seconds (12 Dec 6:13 pm: "On it, sir" came 15 s late).
+        warm = threading.Timer(20.0, _warm_agent)   # after start-up and the voice models have had the processor
+        warm.daemon = True
+        warm.start()
         voice.tools = app.state.toolkit.voice_tools()
+        voice.screen_note = app.state.toolkit.screen_note   # v0.34.0: he knows what is open and what he opened
 
     @app.websocket("/ws/voice")
     async def voice_socket(ws: WebSocket) -> None:

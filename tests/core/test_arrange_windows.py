@@ -58,8 +58,10 @@ def test_nothing_moves_until_he_says_he_is_ready():
     desk = FakeDesk(WINDOWS)
     first = ask(desk, windows=["canvas", "claude"])
     assert desk.moved == [] and first.is_error is False
-    assert first.content.startswith("Nothing has moved yet. The plan for his laptop screen: Google Chrome on the left half, Claude on the right half.")
-    assert "Ask him in a few words if he is ready" in first.content
+    # v0.34.0: it holds back only when it can't tell that he is free (here: no idle reading), and then asks once
+    assert first.content.startswith("Nothing has moved yet")
+    assert "The plan for his laptop screen: Google Chrome on the left half, Claude on the right half." in first.content
+    assert "Ask him ONCE" in first.content and "Never ask a second time" in first.content
     done = ask(desk, windows=["canvas", "claude"], confirmed=True)
     assert desk.moved == [(WINDOWS[1].title, Rect(0, 0, 960, 1152)), ("Claude", Rect(960, 0, 960, 1152))]
     assert done.content == "Done on his laptop screen: Google Chrome on the left half, Claude on the right half."

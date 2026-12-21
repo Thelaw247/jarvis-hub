@@ -42,7 +42,7 @@ registerGallery("source-chip", [
   { label: "You said it", build: () => chip({ kind: "you", label: "You · Nov 13" }) },
   { label: "Official sources", build: () => { const r = el("div", { className: "jv-chip-row" }); [["canvas", "Canvas"], ["paws", "PAWS"], ["calendar", "Calendar"], ["file", "PPS 7.pdf"], ["jarvis", "Jarvis"], ["web", "usask.ca"]].forEach(([kind, label]) => r.append(chip({ kind, label }))); return r; } },
   { label: "With evidence (opens)", build: () => chip({ kind: "syllabus", label: "Syllabus GE 122 p.2", snippet: "Late submissions: 10% per day to a maximum of three days." }) },
-  { label: "Unexpected source", build: () => chip({ kind: "gmail", label: "Gmail", unexpected: true, snippet: "Tutorial section T05 will meet in 2C02 from Nov 18." }) },
+  { label: "Unexpected source", build: () => chip({ kind: "gmail", label: "Gmail", unexpected: true, snippet: "Tutorial section T05 will meet in 2A20 from Nov 18." }) },
   { label: "Guess", build: () => chip({ kind: "guess", label: "Guess" }) },
   { label: "Confidence words", build: () => { const r = el("div", { className: "jv-chip-row" }); ["sure", "likely", "guess"].forEach((level) => r.append(el("jv-confidence", {}, { level, "show-sure": true }))); return r; } },
 ], { about: "Every claim carries one. Icon and word, never colour alone." });

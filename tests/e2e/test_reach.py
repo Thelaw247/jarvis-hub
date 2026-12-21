@@ -38,7 +38,7 @@ def test_reach_controls_go_through_actions_and_are_checked(hub):
     page.wait_for_function("window.__jarvis.store.state.reach.folders.includes('OneDrive\\\\Projects')")
     page.click('[data-key="rm-0"]')
     page.wait_for_function("!window.__jarvis.store.state.reach.folders.includes('Documents')")
-    page.fill("#reach-add", "C:\\Users\\dewet\\AppData")
+    page.fill("#reach-add", "C:\\Users\\you\\AppData")
     page.click('[data-key="add"]')
     page.wait_for_selector("jv-toasts >> text=off limits")
     assert not any("AppData" in f for f in hub.state("s => s.reach.folders"))

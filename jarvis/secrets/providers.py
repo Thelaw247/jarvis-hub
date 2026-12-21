@@ -122,10 +122,38 @@ class ElevenLabs(Provider):
 
 
 @dataclass
+class GitHubUpdates(Provider):
+    """A read-only token for his own Jarvis repository, so the laptop can fetch new code by itself (v0.50.0,
+    jarvis/core/fetch.py). Fine-grained token: only that repository, Contents: Read-only."""
+
+    async def _check(self, secret: str, aux: Aux) -> CheckResult:
+        r = await self._client().get("https://api.github.com/repos/Thelaw247/Jarvis",
+                                     headers={"Authorization": f"Bearer {secret}", "X-GitHub-Api-Version": "2022-11-28"})
+        return from_status(r.status_code)
+
+    def validate(self, secret: str) -> str:
+        token = super().validate(secret)
+        if not token.startswith(("github_pat_", "ghp_")):
+            raise ShapeError()
+        return token
+
+
+@dataclass
 class Composio(Provider):
     async def _check(self, secret: str, aux: Aux) -> CheckResult:
         r = await self._client().get("https://backend.composio.dev/api/v3.1/connected_accounts", params={"limit": 1},
                                      headers={"x-api-key": secret})
+        return from_status(r.status_code)
+
+
+@dataclass
+class Canvas(Provider):
+    """His own Canvas access token (Canvas > Account > Settings > New access token). Read by Jarvis for GETs only."""
+
+    base: str = "https://canvas.usask.ca"
+
+    async def _check(self, secret: str, aux: Aux) -> CheckResult:
+        r = await self._client().get(f"{self.base}/api/v1/users/self", headers={"Authorization": f"Bearer {secret}"})
         return from_status(r.status_code)
 
 
@@ -229,9 +257,16 @@ def default_providers(http: HttpGetter | None = None) -> list[Provider]:
         Composio("composio", "Composio (app connections)", "Composio key", http=http,
                  console_url="https://platform.composio.dev"),
         Password("restic", "Backup password (restic)", "backup password", kind="password", checkable=False),
+        # v0.50.0: lets this laptop fetch new code by itself when it is pushed (jarvis/core/fetch.py). Optional.
+        GitHubUpdates("github-updates", "GitHub (code updates)", "GitHub token", default=False, http=http,
+                      console_url="https://github.com/settings/personal-access-tokens/new"),
         # Optional: added from the "Add a service" list (Composio handles Gmail, Calendar and Drive now).
         GoogleClient("google-oauth", "Google OAuth client", "Google OAuth client", kind="client_json",
                      default=False, http=http, console_url="https://console.cloud.google.com/apis/credentials"),
+        # Optional since v0.29.0: USask does not let students create access tokens (De Wet, 27 Nov), so Canvas runs on
+        # the browser session Jarvis keeps (jarvis/browser/session.py). The row is there for a Canvas that allows it.
+        Canvas("canvas", "Canvas (access token)", "Canvas key", default=False, http=http,
+               console_url="https://canvas.usask.ca/profile/settings"),
         OpenWeather("openweather", "OpenWeather", "OpenWeather key", default=False, http=http,
                     console_url="https://home.openweathermap.org/api_keys"),
     ]

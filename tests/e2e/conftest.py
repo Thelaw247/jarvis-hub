@@ -20,6 +20,12 @@ def hub_url():
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]
     sock.close()
+    # The demo here plays its fixture day. A test that starts the app (app.main) leaves JARVIS_DEMO_CLOCK=real
+    # behind, and these tests run last: the demo then followed the machine's clock, where the story has no
+    # question for his yes during class hours and no classes on a weekend (three tests failed on weekdays from
+    # 08:20 to 15:20 UTC, one all of Sunday 20 Dec). Held for the whole run: the player reads it again later.
+    clock_before = os.environ.get("JARVIS_DEMO_CLOCK")
+    os.environ["JARVIS_DEMO_CLOCK"] = "fixture"
     app = create_app(autoplay=False, speed=float(os.environ.get("JARVIS_E2E_SPEED", "25")))
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", access_log=False))
     thread = threading.Thread(target=server.run, daemon=True)
@@ -31,6 +37,10 @@ def hub_url():
     yield f"http://127.0.0.1:{port}"
     server.should_exit = True
     thread.join(timeout=5)
+    if clock_before is None:
+        os.environ.pop("JARVIS_DEMO_CLOCK", None)
+    else:
+        os.environ["JARVIS_DEMO_CLOCK"] = clock_before
 
 
 @pytest.fixture(scope="session")

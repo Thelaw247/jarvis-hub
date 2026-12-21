@@ -75,11 +75,20 @@ jv-window[dim], :is(.jv-now__canvas, .jv-stage__canvas, .jv-window-demo):has(> j
    reach them as before). They sit over the top-right corner, so they take no room from the kicker. Touch
    screens and the phone keep them showing. */
 @media (hover: hover) {
+  /* v0.41.3 (his note of 7 Dec: "the corner thing pops up and it doesn't look that good"): they used to arrive in
+     a dark, outlined, square box laid over the corner of a rounded panel. Now there is no box: two small quiet
+     marks on the glass itself, with the panel's own glass fading in behind them so a long kicker never runs
+     under them. */
   :root:not([data-size="phone"]) jv-window > .jv-window__head .jv-window__tools {
-    position: absolute; z-index: 2; top: 4px; right: 4px; margin: 0; padding: 0 2px;
-    background: var(--bg-0); box-shadow: 0 0 0 1px var(--line-dim);
+    position: absolute; z-index: 2; top: 7px; right: 7px; margin: 0; padding: 0; gap: 0;
     opacity: 0; transition: opacity var(--t-fast) var(--ease);
   }
+  :root:not([data-size="phone"]) jv-window > .jv-window__head .jv-window__tools::before {
+    content: ""; position: absolute; z-index: -1; inset: -7px -7px -5px -26px; pointer-events: none;
+    background: linear-gradient(90deg, transparent, var(--jv-glass) 24px);
+  }
+  :root:not([data-size="phone"]) jv-window > .jv-window__head .jv-window__tool { width: 26px; height: 26px; border-radius: 999px; }
+  :root:not([data-size="phone"]) jv-window > .jv-window__head .jv-window__tool .jv-icon { width: 15px; height: 15px; }
   :root:not([data-size="phone"]) jv-window:is(:hover, :focus-within) > .jv-window__head .jv-window__tools { opacity: 1; }
 }
 .jv-window__body { position: relative; flex: 1; min-height: 0; min-width: 0; overflow: auto; }  /* relative: screen-reader-only text stays inside the scroller */
@@ -289,9 +298,11 @@ jv-window[data-show-tools] > .jv-window__head .jv-window__tools { opacity: 1 !im
 }
 .jv-window__grip::before {
   content: ""; position: absolute; right: 4px; bottom: 4px; width: 9px; height: 9px;
-  border-right: 2px solid currentColor; border-bottom: 2px solid currentColor;
+  border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
 }
-jv-window:is(:hover, :focus-within, [sizing]) > .jv-window__grip, .jv-window__grip:focus-visible { opacity: 1; }
+/* v0.41.3: with the pointer on the window the grip is only hinted; it comes up fully under the pointer itself */
+jv-window:is(:hover, :focus-within) > .jv-window__grip { opacity: 0.5; }
+jv-window[sizing] > .jv-window__grip, .jv-window__grip:hover, .jv-window__grip:focus-visible { opacity: 1; }
 .jv-window__grip:hover, .jv-window__grip:focus-visible { color: var(--text); }
 @media (hover: none) { .jv-window__grip { opacity: 1; } }
 /* a window that can be moved says so with the pointer, on its glass only (controls keep their own) */

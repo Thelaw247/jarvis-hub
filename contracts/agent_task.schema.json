@@ -52,6 +52,32 @@
     "cost_usd": { "type": "number", "minimum": 0 },
     "cap_usd": { "type": "number", "minimum": 0 },
     "thumb": { "$ref": "common.schema.json#/$defs/thumb" },
+    "board": {
+      "type": "object", "additionalProperties": false,
+      "description": "What a research found, as tiles (v0.49.0): one headline, up to 3 small bar charts, up to 4 cards. Cleaned and cut by jarvis/tasks/runner.py board_of; shown as text and numbers only.",
+      "properties": {
+        "headline": { "type": "object", "required": ["value", "label"], "additionalProperties": false,
+          "properties": { "value": { "type": "string", "minLength": 1, "maxLength": 14 }, "label": { "type": "string", "minLength": 1, "maxLength": 70 } } },
+        "charts": { "type": "array", "maxItems": 3, "items": { "type": "object", "required": ["title", "bars"], "additionalProperties": false,
+          "properties": { "title": { "type": "string", "minLength": 1, "maxLength": 60 }, "unit": { "type": "string", "maxLength": 8 },
+            "bars": { "type": "array", "minItems": 2, "maxItems": 6, "items": { "type": "object", "required": ["label", "value"], "additionalProperties": false,
+              "properties": { "label": { "type": "string", "minLength": 1, "maxLength": 18 }, "value": { "type": "number", "minimum": 0 } } } } } } },
+        "cards": { "type": "array", "maxItems": 4, "items": { "type": "object", "required": ["title", "text"], "additionalProperties": false,
+          "properties": { "title": { "type": "string", "minLength": 1, "maxLength": 50 }, "text": { "type": "string", "minLength": 1, "maxLength": 240 } } } }
+      }
+    },
+    "pictures": {
+      "type": "array", "maxItems": 6,
+      "description": "Small pictures of the things a research found, each a copy Jarvis saved again himself and keeps on this laptop (jarvis/tasks/pictures.py). Never an address from outside.",
+      "items": {
+        "type": "object", "required": ["src", "alt"], "additionalProperties": false,
+        "properties": {
+          "src": { "type": "string", "pattern": "^/api/task-picture/task-[0-9]{6}-[0-9]{1,4}-[0-9]\\.jpg$" },
+          "alt": { "type": "string", "minLength": 1, "maxLength": 80, "description": "The name of the thing, shown under the picture" },
+          "href": { "type": "string", "pattern": "^https://", "description": "The page the picture stands for" }
+        }
+      }
+    },
     "asks": {
       "type": "array",
       "description": "Its permission asks. `id` is the approval; asks with the same `kind` are similar (the second offers \"Allow for this task\").",

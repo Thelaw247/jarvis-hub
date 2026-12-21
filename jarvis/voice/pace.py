@@ -31,6 +31,25 @@ YIELD_WINDOW_MS, YIELD_AFTER_MS = 1500.0, 500.0
 CLEAR_MS, SHORT_MS, UNHEARD_MS, HOLDER_MS, UNFINISHED_EXTRA_MS, MOST_MS = 250.0, 600.0, 450.0, 1600.0, 1000.0, 2500.0
 
 
+# v0.43.0 (10 Dec: "Uh, could you check..." and "Uh, it's gonna." were each answered as if they were whole): words
+# that end a thought he has not finished. Pronouns and "like" are left out on purpose: across his 87 recorded turns
+# they also ended two complete sentences ("...what are the other classes like", "Thank you").
+TRAIL = frozenset("uh um er erm hmm mm gonna wanna gotta kinda sorta i'm i'll it's".split())
+TRAIL_HOLD_MS = 1600.0   # how long an answer to a trailed-off start is held back so he can finish the thought
+TRAIL_TALKING_S = 8.0    # ...and, once he is talking again, how long it may wait for those words to be heard
+_TRAIL_END = re.compile(r"(\.\.\.|\u2026|\w[-\u2013\u2014])\s*$")   # "...", or a word cut off mid-way ("for a-", 13 Dec)
+
+
+def trails_off(text: str) -> bool:
+    """True when what was heard breaks off mid-thought: the speech model wrote "..." at the end, or the last word is
+    a hesitation ("uh", "gonna"). A question, or a short "yes" or "stop", never counts."""
+    said = str(text or "").strip()
+    words = words_of(said)
+    if not words or said.endswith("?") or (len(words) <= 3 and any(w in QUICK for w in words)):
+        return False
+    return bool(_TRAIL_END.search(said)) or words[-1] in TRAIL
+
+
 def words_of(text: str) -> list[str]:
     return re.findall(r"[a-z0-9']+", str(text or "").lower())
 
@@ -39,7 +58,7 @@ def patience_ms(text: str, *, smart_done: bool, unfinished_ms: float = 1500.0, s
     """→ (how much more silence to wait for, why). `text` is what has been heard of this turn so far (it can lag).
     `smart_done`: the turn model's verdict. `unfinished_ms`: the wait an "unfinished" verdict already had."""
     words = words_of(text)
-    holder = bool(words) and words[-1] in HOLDERS
+    holder = bool(words) and (words[-1] in HOLDERS or trails_off(text))
     if not smart_done:
         wait, why = unfinished_ms + (UNFINISHED_EXTRA_MS if holder else 0.0), "unfinished"
     elif 0 < len(words) <= 3 and any(w in QUICK for w in words):

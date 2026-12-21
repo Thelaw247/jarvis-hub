@@ -92,7 +92,7 @@ def test_an_answer_he_cut_into_is_remembered_so_the_next_words_make_sense():
     async def main():
         lat = FakeLatencies(scale=0.05, llm_token_gap_ms=400.0)        # still writing the answer when he cuts in
         rig = make_rig(lat=lat, reply=lambda text: "No, actually." if "other" in text
-                       else "Your next lab is Thursday at noon in Engineering 1B71. " * 5)
+                       else "Your next lab is Thursday at noon in Engineering 1A10. " * 5)
         rig.out.scale = 1.0
         await rig.say(utterance("when is my next lab"))
         for _ in range(600):
@@ -114,7 +114,9 @@ def test_an_answer_he_cut_into_is_remembered_so_the_next_words_make_sense():
     assert rig.llm.requests[-1]["messages"][-1]["content"] == "no the other one"   # a new thought, not joined
 
 
-def test_a_finished_answer_he_talks_over_in_its_first_second_is_joined_too():
+def test_talking_over_jarvis_is_a_fresh_start_not_the_rest_of_the_old_request():
+    """v0.34.0, his rule of 29 Nov: "if I talk over him he should stop, disregard the previous thing I said and
+    pretend like it is fresh". (Going on while Jarvis is still thinking, the test above, is still one thought.)"""
     async def main():
         lat = FakeLatencies(scale=0.05)
         rig = make_rig(lat=lat, reply=lambda text: "Booked for tomorrow at nine in the morning, as you asked. " * 3)
@@ -131,9 +133,9 @@ def test_a_finished_answer_he_talks_over_in_its_first_second_is_joined_too():
         return rig
 
     rig = run(main())
-    assert rig.llm.requests[-1]["messages"][-1]["content"] == "add a study block tomorrow after my chemistry lab not before"
+    assert rig.llm.requests[-1]["messages"][-1]["content"] == "after my chemistry lab not before"
     assert [m["content"] for m in rig.talker.history if m["role"] == "user"] == [
-        "add a study block tomorrow after my chemistry lab not before"]      # one exchange, not a broken one and a half
+        "add a study block tomorrow", "after my chemistry lab not before"]   # both as they happened; the second stands alone
 
 
 # ---- short answers to his question ---------------------------------------------------------------------------

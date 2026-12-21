@@ -161,3 +161,21 @@ def test_not_connected_comes_with_the_voice_programs_own_reason(tmp_path, monkey
     assert wait_for(lambda: h.state == "live") and h.status()["message"] == ""   # and it is forgotten once it works
     h.stop()
 
+
+
+WOKE = textwrap.dedent("""
+    import sys
+    print("@@ live", flush=True)
+    print("@@ woke", flush=True)
+    for line in sys.stdin:
+        pass
+""")
+
+
+def test_his_name_heard_by_the_voice_program_reaches_the_hub_and_changes_nothing_else(tmp_path, monkeypatch):
+    """v0.63.0: a warm hub is hidden; "hey Jarvis" heard by its voice program brings it to the screen."""
+    woke = []
+    h = host(tmp_path, monkeypatch, code=WOKE, on_woke=lambda: woke.append(1))
+    assert h.start() and wait_for(lambda: woke == [1])
+    assert h.state == "live"
+    h.stop()

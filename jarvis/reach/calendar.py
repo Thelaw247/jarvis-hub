@@ -183,7 +183,7 @@ class CalendarClient:
                 raise CalendarError("Composio turned the key down: check it in Controls › Keys.")
             if r.status_code >= 400:
                 why = _reason(r)
-                log.warning("calendar.refused", extra={"status": r.status_code, "reason": why, "step": path.split("/")[1]})
+                log.warning("calendar.refused", extra={"status": r.status_code, "reason": why, "kind": path.split("/")[1]})
                 err = CalendarError(f"Composio answered with an error ({r.status_code}{': ' + why if why else ''}).")
                 err.status = r.status_code
                 raise err

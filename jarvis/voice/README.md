@@ -10,6 +10,7 @@ service is a port (`ports.py`); `fakes.make_rig()` wires the whole graph to fake
 | `frames.py`, `processor.py` | Pipecat-shaped frames and processor graph (no Pipecat import) |
 | `router_t0.py`, `approvals_t0.py` | T0 reflexes and the approval grammar (no LLM, ~10 us) |
 | `talker_t1.py`, `chunker.py` | Messages API streaming, cached persona prefix, speculative start, speaking rules |
+| `delivery.py` | one delivery direction per reply ("[dry]"): taken out of the words, handed to v4 Turbo only (v0.54.0) |
 | `tts_elevenlabs.py` | one warm multi-context WebSocket, keep-alives, barge-in closes the context |
 | `phrases.py` | phrase cache under `<core root>/data/voice/phrases/` + rotating wordings |
 | `adapters_real.py` | Silero VAD, Smart Turn v3, sherpa-onnx Nemotron (Laptop B only) |

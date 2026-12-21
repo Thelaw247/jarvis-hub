@@ -298,7 +298,7 @@ class KeyManager:
             try:
                 self._store(write)
             except KeysError:
-                log.error("keys.fallback.persist_failed", extra={"provider": provider_id})
+                log.error("keys.fallback.persist_failed", extra={"kind": provider_id})
             refused = slots.get("live") or {"last4": None, "added": self.clock()}
             slots["next"] = {**refused, "checked": self.clock(), "check": "failed", "reason": "refused_after_swap"}
             if slots.get("previous"):
@@ -387,4 +387,4 @@ class KeyManager:
             if inspect.isawaitable(out):
                 await out
         except Exception:  # noqa: BLE001 - an event that can't be sent never breaks a key change
-            log.error("keys.emit_failed", extra={"event": kind})
+            log.error("keys.emit_failed", extra={"kind": kind})

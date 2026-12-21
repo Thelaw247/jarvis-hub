@@ -175,7 +175,7 @@ class Registry:
     # v0.14.0: every tool is loaded in a spoken turn. With deferral a "deferred" tool cost a tool-search round trip
     # before each use (the sign-in on 2026-11-18 took 6.5 s to its first word), and the whole list is cached anyway
     # (~4k tokens read from cache). Deferral comes back when there are more tools than this.
-    DEFER_ABOVE = 30
+    DEFER_ABOVE = 36   # v0.49.0: 31 tools with show_route; deferral would cost a round trip before a tool's first use
 
     @property
     def defer(self) -> bool:

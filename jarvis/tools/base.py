@@ -6,6 +6,7 @@ JARVIS_DESIGN_TOOLS.md §3.
 """
 from __future__ import annotations
 
+import asyncio
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -89,6 +90,8 @@ class ToolContext:
     session_id: str | None = None
     turn_id: str | None = None
     origin: str = "voice"      # voice · task · hub
+    job: str = ""              # inside a task: its id, so drafts are held under that job (jarvis.reach.jobs)
+    opened: Any = None         # jarvis.reach.opened.Opened: what Jarvis has opened this session (in memory only)
     desktop: Any = None        # jarvis.reach.desktop.Desktop (his open windows on this laptop; Windows only)
     learner: Any = None        # jarvis.core.learning.Learner (remember, forget; what he says into memory)
     here: bool = False         # he is at the laptop this core runs on (so a file opened here opens in front of him)
@@ -109,3 +112,25 @@ Handler = Callable[[dict, ToolContext], Awaitable["Result | str"]]
 
 def stamp() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S")
+
+
+_REDRAW: set = set()   # the hub redraw running behind a mark (kept so it isn't garbage-collected mid-flight)
+
+
+def redraw_soon(refresh) -> None:
+    """Redraw the hub after a mark without making him wait for it. Until v0.41.0 the tool awaited the redraw (his
+    class folders are read for it); with six marks at once each ran past the 3 s limit and was reported as failed,
+    although the mark had been written (5 Dec: 4 of 6 "failed"). One redraw runs at a time; marks made meanwhile
+    are picked up by one more."""
+    if refresh is None or len(_REDRAW) >= 2:
+        return
+
+    async def go() -> None:
+        try:
+            await refresh()
+        except Exception:  # noqa: BLE001 - the hub catches up by itself within half a minute
+            pass
+
+    task = asyncio.get_running_loop().create_task(go())
+    _REDRAW.add(task)
+    task.add_done_callback(_REDRAW.discard)

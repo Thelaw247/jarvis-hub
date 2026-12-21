@@ -94,6 +94,38 @@ def until(root: Any = None) -> float:
     return t if t > time.time() else 0.0
 
 
+# v0.41.1, his ask of 6 Dec: "make sure it only turns on when he is on ... it should survive me turning jarvis on and
+# off and ... restarting my computer". The first two times it was switched on for 24 hours by the clock, and it ran
+# out overnight and on days Jarvis was never opened (on 29 Nov; off again by the time he next used him). The switch
+# can now hold hours of Jarvis being ON instead: the flag file says "left=<seconds>", it is counted down only while
+# a voice window is connected, and nothing is recorded the rest of the time. It is a file, so closing Jarvis or
+# restarting the computer changes nothing; what is left is written back every half minute.
+LEFT = "left="
+SAVE_S = 30.0
+
+
+def left(root: Any = None) -> float:
+    """Seconds of Jarvis-being-on that recording still has. 0.0 when it isn't switched on that way."""
+    try:
+        text = flag(root).read_text(encoding="ascii").strip()
+    except OSError:
+        return 0.0
+    if not text.startswith(LEFT):
+        return 0.0
+    try:
+        return max(0.0, float(text[len(LEFT):]))
+    except ValueError:
+        return 0.0
+
+
+def switch_hours(hours: float, root: Any = None) -> float:
+    """On for this many hours of Jarvis being on (not hours on the clock)."""
+    f = flag(root)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(f"{LEFT}{int(hours * 3600)}", encoding="ascii")
+    return hours * 3600
+
+
 def switch(on: bool, days: float = DAYS, root: Any = None) -> float:
     f = flag(root)
     if not on:
@@ -121,6 +153,10 @@ class Recorder:
         self._audio_bytes: int | None = None
         self._was_on = False
         self.written = 0
+        self._left = 0.0                      # seconds of Jarvis-being-on left (the "left=" kind of switch)
+        self._present = False                 # a voice window is connected: Jarvis is on
+        self._tick = self._saved = time.monotonic()
+        self._stamp: float | None = None      # the flag file's time after this recorder last wrote it
 
     # ---- on or off ------------------------------------------------------------------------------------------
     def on(self) -> bool:
@@ -128,12 +164,63 @@ class Recorder:
         if now - self._checked > CHECK_S:
             self._checked = now
             self._until = until(self.root)
-        on = self._until > time.time()
+            if not self._until:
+                self._read_left()
+        if self._until > time.time():
+            on, what = True, {"until": time.strftime("%Y-%m-%d %H:%M", time.localtime(self._until))}
+        else:
+            self._count(now)
+            on = self._present and self._left > 0
+            what = {"left_min": int(self._left // 60)}
         if on != self._was_on:
             self._was_on = on
             if on:
-                self._put("review", {"what": "on", "until": time.strftime("%Y-%m-%d %H:%M", time.localtime(self._until))})
+                self._put("review", {"what": "on", **what})
         return on
+
+    def _read_left(self) -> None:
+        """Take the hours left from the flag file, unless the file is just as this recorder last wrote it."""
+        try:
+            stamp = flag(self.root).stat().st_mtime
+        except OSError:
+            self._left, self._stamp = 0.0, None
+            return
+        if stamp != self._stamp:              # someone else set it (the switch, a restart of Jarvis): read it
+            self._left, self._stamp = left(self.root), stamp
+
+    def _count(self, now: float) -> None:
+        """Take the time Jarvis has been on off what is left, and write it back now and then."""
+        if self._present and self._left > 0:
+            self._left = max(0.0, self._left - (now - self._tick))
+            if self._left <= 0:
+                switch(False, root=self.root)   # used up: the flag goes, as with the clock kind
+                self._stamp = None
+            elif now - self._saved >= SAVE_S:
+                self._save(now)
+        self._tick = now
+
+    def _save(self, now: float) -> None:
+        with contextlib.suppress(OSError):
+            f = flag(self.root)
+            if f.exists():                     # switched off meanwhile: don't bring it back
+                f.write_text(f"{LEFT}{int(self._left)}", encoding="ascii")
+                self._stamp = f.stat().st_mtime
+        self._saved = now
+
+    def present(self, here: bool) -> None:
+        """A voice window connected or left. Recording by hours-of-being-on runs, and is counted, only in between."""
+        now = time.monotonic()
+        self._checked = -1e9                   # look at the switch afresh
+        if here and not self._present:
+            self._read_left()
+            self._tick = now
+        elif not here and self._present:
+            self.on()                          # count up to this moment ...
+            if self._left > 0:
+                self._save(now)                # ... and keep it, whatever happens to Jarvis or the computer next
+        self._present = here
+        if not here:
+            self._was_on = self._until > time.time()
 
     # ---- writing ----------------------------------------------------------------------------------------------
     def note(self, kind: str, /, **data: Any) -> None:
@@ -282,6 +369,10 @@ def use(root: Any) -> Recorder:
 
 def recorder() -> Recorder:
     return _rec
+
+
+def present(here: bool) -> None:
+    recorder().present(here)
 
 
 def on() -> bool:

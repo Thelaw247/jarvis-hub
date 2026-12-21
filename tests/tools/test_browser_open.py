@@ -134,3 +134,55 @@ def test_a_window_that_never_really_opened_does_not_trigger_a_follow_up(tmp_path
 
     asyncio.run(main())
     assert notes == [] and handler.QUICK_CLOSE_S >= 2
+
+
+def test_a_browse_task_waits_for_him_to_close_the_sign_in_window_instead_of_failing(tmp_path):
+    """v0.63.0, 21 Dec: "I'm logged in" with the window still open; both searches failed at once (BrowserBusy)."""
+    svc = BrowserService(tmp_path, channel="chrome")
+    window = type("P", (), {"alive": True, "poll": lambda self: None if self.alive else 0})()
+    svc._his_window = window
+
+    async def main():
+        waiting = asyncio.create_task(svc.wait_for_him(most_s=5.0, every_s=0.01))
+        await asyncio.sleep(0.05)
+        assert not waiting.done()                      # still waiting while he's in the window
+        window.alive = False                           # he closes it
+        assert await asyncio.wait_for(waiting, 1.0) is True
+        window.alive = True
+        with pytest.raises(BrowserBusy):               # only a window left open for ages ends it
+            await svc.wait_for_him(most_s=0.03, every_s=0.01)
+
+    asyncio.run(main())
+
+
+def test_a_site_that_turns_the_browser_away_is_not_called_a_sign_in():
+    assert "blocked my browser" in svc_mod.BROWSE_SYSTEM and "McMaster-Carr" in svc_mod.BROWSE_SYSTEM
+
+
+def test_browse_runs_in_a_real_window_off_screen_and_lets_it_go_after(tmp_path, monkeypatch):
+    """v0.63.0: McMaster-Carr turned away the headless browser ("please log in") but not a windowed one."""
+    launches, closed = [], []
+
+    class Ctx:
+        async def close(self):
+            closed.append(1)
+
+        async def add_cookies(self, c):
+            pass
+
+    class Chromium:
+        async def launch_persistent_context(self, **opts):
+            launches.append(opts)
+            return Ctx()
+
+    svc = BrowserService(tmp_path, channel="chrome")
+    svc._pw = type("PW", (), {"chromium": Chromium()})()
+
+    async def main():
+        await svc.context()                             # Canvas: quick and headless
+        await svc.context(windowed=True)                # a browse run: a real window, off every screen
+        await svc.context(windowed=True)                # the same one while it runs
+
+    asyncio.run(main())
+    assert launches[0]["headless"] is True and launches[1]["headless"] is False and len(launches) == 2
+    assert "--window-position=-32000,-32000" in launches[1]["args"] and closed == [1]

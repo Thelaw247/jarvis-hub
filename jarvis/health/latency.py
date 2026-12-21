@@ -12,6 +12,7 @@ import math
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -114,7 +115,8 @@ class LatencyRecorder:
         if self._sink is not None:
             self._sink.parent.mkdir(parents=True, exist_ok=True)
             with self._sink.open("a", encoding="utf-8") as f:
-                f.write(trace.to_json() + "\n")
+                # v0.41.0: each line says when. A week of turns could not be dated (6 Dec health check).
+                f.write('{"at":"' + datetime.now().isoformat(timespec="seconds") + '",' + trace.to_json()[1:] + "\n")
         return trace
 
 

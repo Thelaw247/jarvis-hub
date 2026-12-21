@@ -383,3 +383,71 @@ def test_real_turns_become_candidate_cases_with_the_ones_that_went_wrong_first(t
     assert len(json.loads((tmp_path / "golden-candidates.json").read_text(encoding="utf-8"))) == 3
     assert "3 candidate cases from 5 turns (2 went wrong)" in capsys.readouterr().out
     assert golden.main([str(tmp_path / "nothing")]) == 1
+
+
+# ---- v0.41.1: hours of Jarvis being on, not hours on the clock ----------------------------------------------------
+def test_hours_count_only_while_jarvis_is_on_and_outlive_restarts(root, monkeypatch):
+    """His ask of 6 Dec: recording "only turns on when he is on", and it must "survive me turning jarvis on and off"
+    and "restarting my computer". Twice it had been switched on for 24 clock hours and ran out while Jarvis was shut."""
+    clock = {"t": 1000.0}
+    monkeypatch.setattr(review.time, "monotonic", lambda: clock["t"])
+    review.switch_hours(2, root)
+    assert review.left(root) == 7200 and review.until(root) == 0.0
+    rec = review.use(root)
+    rec.note("tool", tool="while-closed")
+    assert rec.on() is False and lines(root, "tool") == []          # Jarvis isn't open: nothing is recorded ...
+    clock["t"] += 50_000
+    rec._checked = -1e9
+    assert rec.on() is False and review.left(root) == 7200          # ... and half a day closed costs nothing
+    rec.present(True)                                               # the hub opens
+    assert rec.on() is True
+    rec.note("tool", tool="one")
+    clock["t"] += 1800                                              # half an hour of use
+    rec.present(False)                                              # he closes Jarvis
+    rec.flush()
+    assert [x["tool"] for x in lines(root, "tool")] == ["one"]
+    assert review.left(root) == 5400 and rec.on() is False          # what is left is in the file
+    # the computer restarts: a new core, a new recorder, the same file
+    clock["t"] = 5.0
+    again = review.Recorder(root)
+    assert again.on() is False
+    again.present(True)
+    assert again.on() is True
+    clock["t"] += 45                                                # written back as it goes, not only on a clean close
+    again._checked = -1e9
+    again.on()
+    assert review.left(root) == 5355
+    clock["t"] += 6000                                              # the rest is used up
+    again._checked = -1e9
+    assert again.on() is False and not review.flag(root).exists() and review.left(root) == 0.0
+    again.note("tool", tool="after")
+    again.flush()
+    assert [x["tool"] for x in lines(root, "tool")] == ["one"]
+
+
+def test_switching_it_off_or_on_again_while_jarvis_runs_is_obeyed(root, monkeypatch):
+    clock = {"t": 0.0}
+    monkeypatch.setattr(review.time, "monotonic", lambda: clock["t"])
+    review.switch_hours(1, root)
+    rec = review.use(root)
+    rec.present(True)
+    assert rec.on() is True
+    review.switch(False, root=root)                                 # Stop review recording.bat
+    clock["t"] += 40
+    rec._checked = -1e9
+    assert rec.on() is False and not review.flag(root).exists()     # not brought back by a late write
+    import os
+
+    review.switch_hours(24, root)                                   # switched on again, for longer
+    os.utime(review.flag(root), (1, 1))                             # (a different file time, as on a real disk)
+    rec._checked = -1e9
+    assert rec.on() is True and 86300 < rec._left <= 86400
+
+
+def test_the_hours_switch_from_the_command_line(root, monkeypatch, capsys):
+    from jarvis.review.__main__ import main
+
+    monkeypatch.setenv("JARVIS_ROOT", str(root))
+    assert main(["hours", "24"]) == 0 and review.left(root) == 86400
+    assert "24 hours of Jarvis being on" in capsys.readouterr().out
+    assert main(["status"]) == 0 and "another 24.0 hours of Jarvis being on" in capsys.readouterr().out

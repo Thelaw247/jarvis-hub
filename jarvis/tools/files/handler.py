@@ -2,6 +2,7 @@
 import asyncio
 
 from jarvis.reach import files
+from jarvis.reach.ls import forget
 from jarvis.tools.base import Result, ToolContext, ToolError
 
 ASK = ("Nothing has changed yet. Put this to him in a few words and wait for his yes: {plan}? "
@@ -11,7 +12,10 @@ ASK = ("Nothing has changed yet. Put this to him in a few words and wait for his
 async def _do(ctx: ToolContext, args: dict) -> dict:
     """On the laptop he is at: here, or through its voice program when he talks from the other one."""
     if getattr(ctx, "here", False):
-        return await asyncio.to_thread(files.run, args)
+        try:
+            return await asyncio.to_thread(files.run, args)
+        finally:
+            forget()   # a folder may have changed: the next look or work_on reads it afresh
     hands = getattr(ctx, "hands", None)
     if hands is None:
         raise ToolError("I can\'t reach the laptop he is at right now, so nothing was changed. Say so in a few words.")

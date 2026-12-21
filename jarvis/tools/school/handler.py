@@ -1,4 +1,5 @@
 """school: his classes, due work and course facts from the local class files (jarvis.reach.classes). Read-only."""
+import asyncio
 from datetime import datetime, timedelta
 
 from jarvis.reach.calendar import which_day
@@ -88,4 +89,4 @@ async def run(args: dict, ctx: ToolContext) -> Result:
     pick = {"day": _day, "due": _due, "course": _course, "exams": _exams}.get(about)
     if pick is None:
         raise ToolError("about must be one of: day, due, course, exams.")
-    return Result(pick(cc, args, now))
+    return Result(await asyncio.to_thread(pick, cc, args, now))   # his class files: read off the voice's loop (v0.41.0)

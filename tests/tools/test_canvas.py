@@ -17,7 +17,7 @@ COURSES = [{"id": 101, "course_code": "GE122.03", "name": "GE 122 Engineering Me
 DATA = {
     "/api/v1/courses": COURSES,
     "/api/v1/courses/101/assignments": [
-        {"id": 5, "name": "Lab 5: Trusses", "description": "<p>Build the <b>truss</b>. Room <a href='x'>1B71</a>.</p>",
+        {"id": 5, "name": "Lab 5: Trusses", "description": "<p>Build the <b>truss</b>. Room <a href='x'>1A10</a>.</p>",
          "due_at": "2026-11-20T23:59:00Z", "html_url": f"{BASE}/courses/101/assignments/5"},
         {"id": 6, "name": "Problem set 7", "description": "Friction", "due_at": None,
          "html_url": f"{BASE}/courses/101/assignments/6"}],
@@ -28,7 +28,7 @@ DATA = {
     "/api/v1/courses/101/discussion_topics": [],
     "/api/v1/courses/202/assignments": [{"id": 8, "name": "Lab 4 worksheet", "description": "Titration",
                                          "html_url": f"{BASE}/courses/202/assignments/8"}],
-    "/api/v1/announcements": [{"id": 3, "title": "Midterm room change", "message": "<p>The midterm is in Thorvaldson 159.</p>",
+    "/api/v1/announcements": [{"id": 3, "title": "Midterm room change", "message": "<p>The midterm is in Thorvaldson 1A56.</p>",
                                "posted_at": "2026-11-10T15:00:00Z", "html_url": f"{BASE}/courses/101/discussion_topics/3"}],
     "/api/v1/courses/101/assignments/5": {"id": 5, "name": "Lab 5: Trusses", "description": "<p>Build the truss.</p>",
                                           "due_at": "2026-11-20T23:59:00Z", "points_possible": 10,
@@ -93,7 +93,7 @@ def test_only_canvas_links_and_sign_in_is_noticed():
     assert client.needs_sign_in
     # through the tool: Jarvis is told to tell him once, not to retry
     out = asyncio.run(Registry().run("canvas_find", {"query": "lab"}, ToolContext(root=Path("."), canvas=client)))
-    assert out.is_error and "sign in" in out.content.lower()
+    assert out.is_error and "sign-in" in out.content.lower() and "Only on his yes" in out.content
 
 
 def test_the_client_has_no_way_to_write():

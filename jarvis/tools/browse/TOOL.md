@@ -27,3 +27,9 @@ When not to use: a public page you have the link to (web_fetch: much faster); Ca
 and exact); general questions (web_search); paying, passwords, or submitting anything to Canvas, PAWS or Crowdmark
 (never allowed).
 Cost and speed: 10 s to 3 min, ~$0.02–0.25 a run (25 steps at most).
+One request, one run (v0.63.0): several things to find for one job ("a 2-inch pipe cap, a bushing, a 1/4-inch tee")
+go in ONE task that lists them all, not one task each; a thing he adds a moment later while it runs goes in its own
+task only if the first has already finished. The Jarvis browser is your own, not his Chrome: a page open in his
+Chrome is not open there, so never say "on the page you have open". If a run says a site "blocked my browser", tell
+him so in a line and offer to open the page in his own browser (show_page) instead; don't call it a sign-in he needs.
+If his sign-in window is still open, a run waits for him to close it: say that, not that it is running.

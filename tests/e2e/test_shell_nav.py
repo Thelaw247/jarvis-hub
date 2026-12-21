@@ -101,7 +101,8 @@ def test_every_controls_group_has_at_most_four_rows(hub):
     groups = page.evaluate("[...document.querySelectorAll('.jv-controls__grid > section')].map((g) => [g.querySelector('h2').textContent.trim(), g.querySelectorAll(':scope > .jv-row').length])")
     assert [name for name, _ in groups] == ["Interruptions", "Voice // Sound", "Approvals", "Look", "Screens", "Data // Privacy"]
     assert all(1 <= rows <= 4 for _, rows in groups), groups
-    assert dict(groups)["Look"] == 3 and dict(groups)["Screens"] == 2  # theme, motion, plants · ambient screen, where Jarvis shows things
+    # theme, motion, orb colour, plants · ambient screen, where Jarvis shows things, start-up sequence, second screen (v0.49.0)
+    assert dict(groups)["Look"] == 4 and dict(groups)["Screens"] == 4
 
 
 def test_controls_show_four_sources_and_the_rest_behind_more(hub):

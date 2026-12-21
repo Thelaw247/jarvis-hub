@@ -3,7 +3,7 @@ id: mark_done
 name: Mark coursework as finished
 rung: 3
 tier: read
-speed: instant
+speed: fast
 voice: loaded
 where: Laptop B
 reads: his homework list (class files)

@@ -42,7 +42,7 @@ class VoiceConfig:
     # T1 talker (Anthropic Messages API, streaming, prompt caching)
     llm_model: str = "claude-haiku-5-5"
     llm_max_tokens: int = 600           # room for a tool call's arguments; the persona keeps what he says short
-    history_turns: int = 6
+    history_turns: int = 12             # v0.30.0: was 6, and a thread from a minute ago had already rolled out of view
     # TTS (ElevenLabs Flash v2.5 over one warm multi-context WebSocket)
     # Flash v2.5 on the TTS multi-context WebSocket. Eleven v4 Turbo is NOT served on this endpoint (only on the Text
     # to Dialogue WebSocket, which this client doesn't speak yet): v0.8.2 tried it and the handshake was refused.
@@ -56,6 +56,11 @@ class VoiceConfig:
     voice_settings: Mapping[str, Any] = field(
         default_factory=lambda: {"stability": 0.4, "similarity_boost": 0.8, "speed": 1.0}  # lower stability = a little more expressive
     )
+    # The expressive voice (Eleven v4 Turbo). Stability 0.75 is his pick at the second audition (take F, 29 Nov).
+    # v4 has no speed setting; pace comes from a direction in the text (expressive_direction), spoken never: it is
+    # put in front of each piece sent to the voice, exactly as in the audition clips. Empty until he picks one.
+    expressive_settings: Mapping[str, Any] = field(default_factory=lambda: {"stability": 0.75})
+    expressive_direction: str = ""
     # Turn taking
     vad_stop_ms: float = 200.0          # Silero: silence before "stopped speaking"
     barge_in_budget_ms: float = 150.0   # his voice stops TTS within this
@@ -66,10 +71,17 @@ class VoiceConfig:
     # Pace (v0.27.0, jarvis.voice.pace): at a pause the turn model calls "finished", still wait a little, longer
     # when his words end mid-sentence. Off here so the pipeline's own timing tests stay exact; the core turns it on.
     patience: bool = False
+    trail_hold: bool = False            # v0.43.0: hold back the answer to a start that trails off (pace.trails_off)
     barge_confirm_ms: float = 1000.0
     barge_quiet_ms: float = 300.0       # he went quiet before it was confirmed: carry on at full volume
     duck_after_ms: float = 300.0        # speech over Jarvis this long (after the detector's own 0.2 s) ducks him
     barge_min_words: int = 2
+    # Hearing round 1 (21 Dec): what he says over Jarvis counts while Jarvis is still talking (pipeline.cuts_in).
+    # Before, words never counted then, only barge_confirm_ms of unbroken sound: "Jarvis Jarvis", "Can you hear me?"
+    # and "Sorry, I mean..." were thrown away as echo (his log, 19-20 Dec), and "stop" over him did nothing.
+    barge_words: bool = True
+    barge_word_ms: float = 600.0        # one real word and this much talking stops him
+    barge_unheard_ms: float = 2000.0    # sound with no words at all stops him only after this long (the speech model may be down)
     # Thinking filler: if Claude's first word hasn't arrived this long after he finished, play one short cached
     # filler in Jarvis's voice. 0 = off. At most one per turn, none within filler_gap_s of the last one.
     filler_after_ms: float = 0.0

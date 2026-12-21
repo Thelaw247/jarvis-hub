@@ -122,12 +122,13 @@ async def run_turns(np, audio, settings, stt, speaking: list[tuple[float, float]
     for _ in range(int(2.0 * RATE / FRAME)):          # let the last turn close
         now["s"] += FRAME / RATE
         await vad.process_frame(InputAudioRawFrame(audio=silence))
-    await asyncio.sleep(0.5)
-    for _ in range(100):                              # finals are finishing in the background
-        if not any(t.end_s is not None and not t.text for t in turns.values()) or not stt_p._finalizing \
-                or stt_p._finalizing.done():
-            break
+    # Finals finish in the background: the speech step works through a queue of its own (v0.14.0). Until hearing
+    # round 1 (21 Dec) this waited on a field that step no longer has, so the check stopped with an error whenever
+    # a final was still on its way, and otherwise could return before the words had arrived.
+    for _ in range(1200):
         await asyncio.sleep(0.05)
+        if stt_p._queue.empty() and (stt_p._worker is None or stt_p._worker.done()):  # noqa: SLF001
+            break
     return list(turns.values())
 
 
@@ -178,13 +179,16 @@ async def record(np, device, profile, voice) -> tuple[object, list[tuple[float, 
     speaker plays as its reference) and the mic profile. Jarvis's voice plays in the echo and barge parts."""
     import asyncio
 
-    from jarvis.voice.audio_io import EchoCanceller, Mic, Speaker
+    from jarvis.voice.audio_io import EchoCanceller, Mic, QuickDuck, Speaker
 
     aec = None
     if EchoCanceller.available():
         aec = EchoCanceller(24_000, **profile["aec"])
     speaker = Speaker(24_000, None, aec=aec)
     mic = Mic(asyncio.get_running_loop(), device, aec=aec, boost=profile["boost"] or aec is None)
+    mic.hold = speaker.sounding   # as the voice window does
+    if aec is not None:
+        mic.quick = QuickDuck(speaker.near, speaker.loud)
     frames: list[bytes] = []
     speaking: list[tuple[float, float]] = []
 

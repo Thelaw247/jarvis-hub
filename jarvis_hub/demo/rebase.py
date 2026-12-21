@@ -250,7 +250,7 @@ TOMORROW = (
     {"id": "d-ge22", "start": "10:00", "end": "11:20", "title": "GE 122 lecture 22 · Trusses", "kind": "class",
      "where": "ENGR 1A10", "source": PAWS},
     {"id": "d-chem5", "start": "13:30", "end": "15:20", "title": "CHEM 142 lab 5", "kind": "lab",
-     "where": "Thorvaldson 173", "source": PAWS},
+     "where": "Thorvaldson 130", "source": PAWS},
     {"id": "d-chemrev", "start": "16:00", "end": "16:30", "busy": True},
     {"id": "p-laundry", "start": "09:00", "end": "10:00", "busy": True},
 )

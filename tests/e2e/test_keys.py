@@ -390,3 +390,30 @@ def test_cloud_hearing_is_a_switch_beside_the_voice_and_says_what_leaves_the_lap
     page.wait_for_selector("[data-key='cloud-hearing'][aria-checked='true']")
     assert "leaves the laptop" in page.locator("[data-hear]").text_content()
     assert json.loads(switch.get_attribute("data-args")) == {"value": False}
+
+
+def test_expressive_voice_is_a_switch_beside_the_voice(hub):
+    """v0.32.0: which ElevenLabs model speaks. His pick at the audition (Eleven v4 Turbo) or the plain one (Flash)."""
+    page = hub.page
+    two_laptops(page, {"X-Jarvis-Kept": "here"})
+    acts = []
+
+    def act(route):
+        acts.append(json.loads(route.request.post_data))
+        route.fulfill(status=200, content_type="application/json", body='{"ok": true}')
+
+    page.route(re.compile(r".*/api/act$"), act)
+    hub.open("#/controls/keys")
+    switch = page.get_by_role("switch", name="Expressive voice")
+    switch.wait_for()
+    assert switch.get_attribute("aria-checked") == "false" and "Flash v2.5" in page.locator("[data-express]").text_content()
+    switch.click()
+    page.wait_for_timeout(300)
+    sent = [(a.get("action"), a.get("target"), a.get("args")) for a in acts]
+    assert ("set", "expressive_voice", {"value": True}) in sent or page.evaluate("window.__jarvis.store.state.settings.expressive_voice") is True
+    page.evaluate("""() => { const st = window.__jarvis.store; st.apply({ v: 2, type: "settings.updated", ts: "2026-11-28T13:40:00",
+        data: { ...st.state.settings, expressive_voice: true } }); }""")
+    page.wait_for_selector("[data-key='expressive-voice'][aria-checked='true']")
+    assert "Eleven v4 Turbo" in page.locator("[data-express]").text_content()
+    assert json.loads(switch.get_attribute("data-args")) == {"value": False}
+    assert page.get_by_role("switch", name="Cloud hearing").get_attribute("aria-checked") == "false"   # the two are separate

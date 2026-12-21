@@ -1,0 +1,46 @@
+{
+  "from": {
+    "name": "University of Saskatchewan, Saskatoon"
+  },
+  "to": {
+    "name": "Wanuskewin Heritage Park"
+  },
+  "mode": "drive",
+  "km": 17.4,
+  "minutes": 19,
+  "line": [
+    [
+      120,
+      980
+    ],
+    [
+      150,
+      900
+    ],
+    [
+      200,
+      740
+    ],
+    [
+      300,
+      610
+    ],
+    [
+      360,
+      430
+    ],
+    [
+      520,
+      300
+    ],
+    [
+      700,
+      140
+    ],
+    [
+      880,
+      20
+    ]
+  ],
+  "link": "https://www.google.com/maps/dir/?api=1&origin=52.13340,-106.63140&destination=52.22360,-106.59530&travelmode=driving"
+}

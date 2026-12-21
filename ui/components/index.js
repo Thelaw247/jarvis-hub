@@ -29,3 +29,4 @@ import "./agent-task/agent-task.js";  // R3: the Claude task window (registers w
 import "./agent-ask/agent-ask.js";  // R3: Allow / Deny / Allow for this task on agent asks (approval-card answers hook)
 import "./web-frame/web-frame.js";  // R1: web windows (registers window kind web)
 import "./day-map/day-map.js";  // R2: the campus map window (registers window kind map)
+import "./route/route.js";  // v0.49.0: the way between two places (registers window kind route)

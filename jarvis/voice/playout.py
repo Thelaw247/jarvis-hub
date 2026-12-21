@@ -29,6 +29,8 @@ FADE_OUT_MS = 30.0
 STOP_MS = 15.0
 DUCK_MS = 40.0
 DUCKED = 0.3
+NEAR_DUCKED = 0.15                # the laptop's own quick turn-down (audio_io.QuickDuck): deeper, so the canceller
+#                                   lets his voice through (hearing round 1)
 KEEP_AWAKE_AMPLITUDE = 2          # +-2 of 32768: about -84 dBFS, far below hearing
 QUIET_DB, LOUD_DB = -52.0, -16.0  # the meter's range for Jarvis's own voice (same as the core's)
 
@@ -45,6 +47,8 @@ class Playout:
         self._gain = 0.0                 # the edge gain now (0 = silent, 1 = full)
         self._duck = 1.0
         self._duck_to = 1.0
+        self._ducks = {"core": False, "near": False}   # who wants him quieter: the core, the laptop's quick duck
+        self.near_to = NEAR_DUCKED
         self._stopping = False
         self._up = 1.0 / max(1.0, rate * FADE_IN_MS / 1000.0)
         self._down = 1.0 / max(1.0, rate * FADE_OUT_MS / 1000.0)
@@ -56,6 +60,7 @@ class Playout:
         self.keep_awake = keep_awake
         self._rng = np.random.default_rng(7)
         self.level = 0.0                 # 0-1: how loud what is playing right now is
+        self.db = -120.0                 # ... and the same in dBFS (the quick turn-down goes by it)
         self.active = False              # the last block pulled had some of his voice in it
         self.underruns = 0               # times the audio ran dry in the middle of speech
 
@@ -79,11 +84,18 @@ class Playout:
         with self._lock:
             if self._queued:
                 self._stopping = True
+            self._ducks = {"core": False, "near": False}
             self._duck_to = 1.0
 
-    def duck(self, on: bool) -> None:
+    def duck(self, on: bool, who: str = "core") -> None:
+        """Quieter while he is talked over. Two may ask: the core (once it has heard speech) and the laptop's own
+        quick duck (``who="near"``: the moment a voice starts, and lower). He is back at full once neither asks."""
         with self._lock:
-            self._duck_to = DUCKED if on else 1.0
+            self._ducks[who] = bool(on)
+            if self._ducks["near"]:
+                self._duck_to = min(self.near_to, DUCKED)
+            else:
+                self._duck_to = DUCKED if self._ducks["core"] else 1.0
 
     @property
     def buffered_s(self) -> float:
@@ -140,11 +152,13 @@ class Playout:
                 self._gain = 0.0
             rms = float(np.sqrt(np.mean(out[:take] * out[:take]))) / 32768.0
             db = 20.0 * math.log10(rms) if rms > 0 else -120.0
+            self.db = db
             self.level = min(1.0, max(0.0, (db - QUIET_DB) / (LOUD_DB - QUIET_DB)))
         else:
             self._gain = 0.0
             self._duck = duck_to
             self.level = 0.0
+            self.db = -120.0
         if self.keep_awake:
             out += self._rng.integers(-KEEP_AWAKE_AMPLITUDE, KEEP_AWAKE_AMPLITUDE + 1, n)
         return np.clip(out, -32768, 32767).astype(np.int16)

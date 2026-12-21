@@ -47,6 +47,9 @@ jv-orb[size="corner"] .jv-orb__stage { transform: scale(1.507); }           /* 2
 /* Huw's glow on the blue ring (listening, speaking): a shade toward the band's inner edge and a lighter line on
    its outer edge, both static; shown only on the blue ring (never on amber, red, grey or the docked white ring) */
 .jv-orb__stop-deep { stop-color: var(--orb-deep); }
+.jv-orb__stop-beam { stop-color: var(--orb-beam, var(--orb)); }       /* v0.45.0: the band */
+.jv-orb__stop-mid { stop-color: var(--orb-beam-mid, var(--orb-beam, var(--orb))); }   /* v0.48.0: the cyan off the hot line */
+.jv-orb__stop-hot { stop-color: var(--orb-beam-hot, var(--orb-line)); }   /* ... and its white-hot inner edge */
 .jv-orb__en-shade { fill: none; stroke-width: 9.72; opacity: 0; }
 .jv-orb__en-hi { fill: none; stroke: var(--orb-edge); stroke-width: 1.4; opacity: 0; }
 /* the light source (v0.5.4): a thin bright line and a soft blurred core around it, drawn only while listening or
@@ -65,7 +68,7 @@ jv-orb:not([data-alert]):is([data-look="listening"], [data-look="speaking"]) .jv
 /* v0.5.5: no ring of light at all: the glow layer (behind every ring) carries the light out from the core's edge */
 .jv-orb__en-edge { fill: none; stroke: var(--orb-line); stroke-width: 0.9; stroke-opacity: 0.35; }
 jv-orb:not([data-alert]):is([data-look="listening"], [data-look="speaking"]) .jv-orb__en-edge { opacity: 0; }  /* the band's inner edge is its darkest */
-.jv-orb__core { fill: var(--bg-1); fill-opacity: 0.94; stroke: var(--orb-line); stroke-width: 1.5; stroke-opacity: 0.95; }
+.jv-orb__core { fill: var(--bg-1); fill-opacity: 0.94; stroke: var(--orb-line); stroke-width: 1.8; stroke-opacity: 1; }   /* v0.48.0: the crisp white ring the haze sits on */
 .jv-orb__core-bloom { fill: none; stroke: var(--orb); stroke-width: 5; opacity: 0; }   /* v0.6.2: no blue rim hugging the core; the glow behind it is the light */
 .jv-orb__mark { font: 400 12px var(--font-head); letter-spacing: 3px; fill: var(--orb-line); }   /* units: 12 px on a 220 px orb */
 .jv-orb__yes { display: none; }
@@ -129,9 +132,21 @@ jv-orb[data-dock] :is(.jv-orb__mark, .jv-orb__yes) { display: none !important; }
 .jv-orb__L--energy { opacity: 0; }
 /* the glow (v0.5.6): always on, small, from behind the core; it grows while he speaks to Jarvis and grows more while
    Jarvis speaks. Only this one layer's scale and opacity change (a static picture: composited, no repaint). */
-.jv-orb__L--glow { opacity: 0.5; transition: opacity 300ms var(--ease-out); will-change: opacity; }  /* v0.6.1: brighter, never bigger */
-jv-orb[data-look="listening"] .jv-orb__L--glow { opacity: 0.8; }
-jv-orb[data-look="speaking"] .jv-orb__L--glow { opacity: 1; }
+.jv-orb__L--glow { opacity: 0.46; transition: opacity 300ms var(--ease-out); will-change: opacity; }  /* v0.6.1: brighter, never bigger */
+/* v0.45.0: the glow is the resting ring of light. Under the band it only needs to lift a little (was 0.8 and 1). */
+jv-orb[data-look="listening"] .jv-orb__L--glow { opacity: 0.4; }   /* v0.48.0: the tube is the light now; the haze steps back under it */
+jv-orb[data-look="speaking"] .jv-orb__L--glow { opacity: 0.42; }
+/* v0.45.0, the beam (his yes of 12 Dec, measured on Huw's ring): while he or Jarvis speaks, a thick bright band in
+   place of the old thin one. It flares in 0.3 s and relaxes over 1.2 s; it holds steady, it does not flicker with
+   each syllable. One short flash as Jarvis acts (the moment the orb starts for its dock). Opacity only; still
+   pictures; never on the docked rings, never over an alert. */
+.jv-orb__L--beam { opacity: 0; transition: opacity 1200ms cubic-bezier(0.4, 0, 0.2, 1); will-change: opacity; }
+.jv-orb__L--flash { opacity: 0; }
+jv-orb:not([data-alert]):not([size="corner"]):not([data-dock]):is([data-look="listening"], [data-look="speaking"]) .jv-orb__L--beam { opacity: 1; transition: opacity 300ms cubic-bezier(0.15, 0.75, 0.25, 1); }
+jv-orb:not([data-alert]):not([size="corner"]):not([data-dock]):is([data-look="listening"], [data-look="speaking"]) .jv-orb__L--energy { opacity: 0; }
+jv-orb[data-flash] .jv-orb__L--flash { animation: jv-orb-flash 420ms cubic-bezier(0.2, 0.7, 0.3, 1) 1; }
+:root[data-still] jv-orb[data-flash] .jv-orb__L--flash { animation: none; }
+@keyframes jv-orb-flash { 0% { opacity: 0; transform: scale(0.98); } 18% { opacity: 1; transform: scale(1.03); } 100% { opacity: 0; transform: scale(1.07); } }
 jv-orb:is([data-look="muted"], [data-look="offline"]) .jv-orb__L--glow { opacity: 0; }
 .jv-orb__L--hash { opacity: 0.45; }
 .jv-orb__L--sphere, .jv-orb__L--chase, .jv-orb__L--drain { opacity: 0; }
@@ -145,6 +160,10 @@ jv-orb[data-look="standby"] :is(.jv-orb__core, .jv-orb__core-bloom) { opacity: 0
 jv-orb[data-look="standby"] .jv-orb__L--sphere { opacity: 1; transform: scale(1.6); }
 jv-orb[data-look="standby"] .jv-orb__field { animation-play-state: running; }
 jv-orb[data-look="standby"] .jv-orb__L--halo { opacity: 0.3; transform: scale(1.3); }
+/* v0.50.1 (his screenshot of 14 Dec): the rest haze belongs to the awake orb, where it sits on the core's white ring.
+   On standby there is no core, only the sphere, and the haze showed inside it as a flat blue ring around a dark
+   hole. Standby is the sphere, its rim and its particles, with the soft halo outside. */
+jv-orb[data-look="standby"] .jv-orb__L--glow { opacity: 0; }
 
 /* listening: the energy ring fills with the deep blue; its tight glow follows his voice (opacity only); the dots
    brighten. No wide halo here: the glow hugs the band and is gone within 0.25 R. Nothing breathes or scales. */
@@ -170,7 +189,8 @@ jv-orb[data-look="speaking"] .jv-orb__L--hash { opacity: 1; }
 jv-orb:is([data-look="waiting"], [data-alert]) .jv-orb__en-ring { stroke-width: 6; }
 jv-orb[data-look="waiting"] :is(.jv-orb__en-ring, .jv-orb__en-edge) { stroke: var(--warn); }
 jv-orb[data-look="waiting"] .jv-orb__stop { stop-color: var(--warn); }
-jv-orb[data-look="waiting"] :is(.jv-orb__L--energy, .jv-orb__L--glow) { opacity: 0.9; }
+jv-orb[data-look="waiting"] .jv-orb__L--energy { opacity: 0.9; }
+jv-orb[data-look="waiting"] .jv-orb__L--glow { opacity: 0.6; }   /* v0.50.1: a haze, not a solid ring (the haze is fuller since v0.48.0) */
 jv-orb[data-look="waiting"] .jv-orb__L--halo { opacity: 0.3; }
 jv-orb[data-look="waiting"] .jv-orb__L--dots { opacity: 0; }
 jv-orb[data-look="waiting"] .jv-orb__L--dots .jv-orb__spin { animation-play-state: paused; }
@@ -185,7 +205,8 @@ jv-orb[data-alert="warn"] :is(.jv-orb__en-ring, .jv-orb__en-edge) { stroke: var(
 jv-orb[data-alert="warn"] .jv-orb__stop { stop-color: var(--warn); }
 jv-orb[data-alert="crit"] :is(.jv-orb__en-ring, .jv-orb__en-edge) { stroke: var(--crit); }
 jv-orb[data-alert="crit"] .jv-orb__stop { stop-color: var(--crit); }
-jv-orb[data-alert] :is(.jv-orb__L--energy, .jv-orb__L--glow) { opacity: 1; }
+jv-orb[data-alert] .jv-orb__L--energy { opacity: 1; }
+jv-orb[data-alert] .jv-orb__L--glow { opacity: 0.68; }
 jv-orb[data-alert] .jv-orb__L--halo { opacity: 0.5; }
 jv-orb[data-alert] .jv-orb__word { display: block; }
 

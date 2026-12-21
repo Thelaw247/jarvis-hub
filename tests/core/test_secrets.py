@@ -139,7 +139,7 @@ def test_default_rows_are_the_four_services_and_google_is_optional(tmp_path):
     listing = mgr.listing()
     assert [r["id"] for r in listing["rows"]] == ["anthropic", "elevenlabs", "composio", "restic"]
     assert all(r["status"] == "missing" for r in listing["rows"])
-    assert [a["id"] for a in listing["addable"]] == ["google-oauth", "openweather"]
+    assert [a["id"] for a in listing["addable"]] == ["github-updates", "google-oauth", "canvas", "openweather"]   # v0.50.0: code updates
     assert problems(listing) == []
 
 

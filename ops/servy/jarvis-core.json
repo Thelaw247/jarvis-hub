@@ -1,7 +1,7 @@
 {
   "Name": "JarvisCore",
   "DisplayName": "Jarvis core",
-  "Description": "Jarvis back end on Laptop B (python -m jarvis.core). Runs as your own Windows account so it can reach Credential Manager.",
+  "Description": "Jarvis back end on Laptop B (python -m jarvis.core). Runs as De Wet's own account so it can reach Credential Manager.",
   "ExecutablePath": "%LOCALAPPDATA%\\JarvisCore\\venv\\Scripts\\python.exe",
   "StartupDirectory": "%JARVIS_REPO%",
   "Parameters": "-m jarvis.core",
@@ -20,7 +20,7 @@
   "RecoveryAction": 2,
   "RecoveryOnCleanExit": true,
   "MaxRestartAttempts": 0,
-  "EnvironmentVariables": "JARVIS_ROOT=C:\\Jarvis;JARVIS_CORE_PORT=8770;PYTHONUNBUFFERED=1",
+  "EnvironmentVariables": "JARVIS_ROOT=C:\\Jarvis;JARVIS_CORE_PORT=8770;PYTHONUNBUFFERED=1;JARVIS_SUPERVISED=1",
   "PostLaunchExecutablePath": "%LOCALAPPDATA%\\JarvisCore\\venv\\Scripts\\python.exe",
   "PostLaunchStartupDirectory": "%JARVIS_REPO%",
   "PostLaunchParameters": "-m jarvis.core --check --wait 120"

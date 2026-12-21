@@ -17,7 +17,7 @@ def test_every_state_has_a_label_and_a_look(hub):
     page = hub.scene("component:orb", theme="night")
     labels = page.eval_on_selector_all("jv-orb[size=centre] .jv-orb__stage", "els => els.map(e => e.getAttribute('aria-label'))")
     assert {"Jarvis: standby", "Jarvis: listening", "Jarvis: hearing you", "Jarvis: thinking", "Jarvis: speaking", "Jarvis: waiting for your yes",
-            "Jarvis: listening, needs you", "Jarvis: listening, critical", "Jarvis: muted", "Jarvis: offline"} <= set(labels)
+            "Jarvis: listening, needs you", "Jarvis: listening, problem", "Jarvis: muted", "Jarvis: offline"} <= set(labels)
     looks = page.eval_on_selector_all("jv-orb[size=centre]", "els => els.map(e => e.dataset.look + (e.dataset.alert ? ':' + e.dataset.alert : ''))")
     assert looks == ["standby", "idle", "listening", "thinking", "speaking", "waiting", "idle:warn", "idle:crit", "muted", "offline"]
     # unknown or retired names still draw (as idle); "alert" alone is an amber alert
@@ -160,7 +160,8 @@ def test_the_glow_is_always_there_and_brightens_when_jarvis_speaks(hub):
         page = hub.scene(f"orb-{state}", theme="night")
         sizes[state] = page.evaluate("(() => { const o = document.querySelector('.jv-orb-scene jv-orb'); const g = o.querySelector('.jv-orb__L--glow');"
                                      " return [Number(getComputedStyle(g).opacity), o.querySelector('.jv-orb__en-bloom').getBoundingClientRect().width / o.querySelector('.jv-orb__core').getBoundingClientRect().width]; })()")
-    assert sizes["idle"][0] >= 0.5 and sizes["speaking"][0] > sizes["idle"][0], sizes  # on at rest, brighter while Jarvis speaks
+    # v0.48.0: on at rest; while Jarvis speaks the tube is the light, and the haze stays on under it, a step back
+    assert sizes["idle"][0] >= 0.4 and 0.3 <= sizes["speaking"][0] <= sizes["idle"][0], sizes
     assert abs(sizes["speaking"][1] - sizes["idle"][1]) < 0.05, sizes  # v0.6.1: brighter, never bigger
 
 
@@ -313,6 +314,7 @@ LOOK = """(sel) => { const o = document.querySelector(sel), q = (s) => o.querySe
     const css = (n) => { const p = document.createElement('i'); p.style.color = getComputedStyle(o).getPropertyValue(n); o.append(p);
         const c = getComputedStyle(p).color; p.remove(); return c; };
     return { energy: +cs('.jv-orb__L--energy').opacity, ring: cs('.jv-orb__en-ring').stroke, halo: +cs('.jv-orb__L--halo').opacity,
+             beam: q('.jv-orb__L--beam') ? +cs('.jv-orb__L--beam').opacity : null, beamStop: q('.jv-orb__stop-beam') ? cs('.jv-orb__stop-beam').stopColor : null, beamColour: css('--orb-beam'),
              core: cs('.jv-orb__core').stroke, arc: cs('.jv-orb__arc--hi').stroke, dots: cs('.jv-orb__dots').stroke,
              orb: css('--orb-band'), line: css('--orb-line'), w: o.getBoundingClientRect().width }; }"""
 
@@ -330,8 +332,11 @@ def test_rings_are_white_and_the_blue_ring_shows_only_while_listening_or_speakin
             assert got["core"] == got["line"] and got["arc"] == got["line"] and got["dots"] == got["line"], (theme, state)
         for state in ("idle", "thinking"):  # white rings, a faint halo, no energy ring (reduced motion: thinking adds a dashed white one)
             assert seen[state]["halo"] <= 0.65 and (seen[state]["energy"] == 0 or seen[state]["ring"] == seen[state]["line"]), (theme, state)
-        for state in ("listening", "speaking"):  # the deep blue fills the energy ring
-            assert seen[state]["energy"] > 0.5 and seen[state]["ring"] == seen[state]["orb"], (theme, state)
+            assert seen[state]["beam"] == 0, (theme, state)                      # v0.45.0: and no bright band
+        for state in ("listening", "speaking"):
+            # v0.45.0 (his yes of 12 Dec): the bright band takes the place of the old thin energy ring
+            assert seen[state]["beam"] > 0.5 and seen[state]["energy"] == 0, (theme, state)
+            assert seen[state]["beamStop"] == seen[state]["beamColour"], (theme, state)
     assert seen["idle"]["orb"] != seen["idle"]["line"]
     assert hub.problems == []
 
@@ -484,3 +489,70 @@ def test_heard_you_ticks_once_for_a_thought_said_in_two_parts(hub):
     }""")
     page.wait_for_timeout(200)
     assert page.evaluate("window.__sounds") == [55]         # one "heard you", not two 160 ms apart
+
+
+def test_the_beam_flares_fast_relaxes_slowly_and_never_shows_on_the_docked_rings_or_over_an_alert(hub):
+    """v0.45.0, timings measured on Huw's ring: about 0.3 s up, about 1.2 s back. Still pictures: opacity only."""
+    hub.page.emulate_media(reduced_motion="no-preference")
+    page = hub.scene("now", theme="night", motion="full")
+    got = page.evaluate("""async () => {
+      const o = document.querySelector('jv-view-now jv-orb'), beam = o.querySelector('.jv-orb__L--beam'), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const op = () => +getComputedStyle(beam).opacity, out = {};
+      const s = window.__jarvis.store, set = (data) => s.apply({ v: 2, type: 'orb.state', ts: '2026-12-12T18:30:00', data });
+      set({ state: 'thinking' }); await wait(1600); out.rest = op();
+      set({ state: 'speaking', level: 0.5 }); await wait(450); out.up = op(); out.upTransform = getComputedStyle(beam).transform;
+      set({ state: 'thinking' }); await wait(450); out.falling = op(); await wait(1100); out.down = op();
+      set({ state: 'alert' }); await wait(1500); out.alert = op(); out.alertEnergy = +getComputedStyle(o.querySelector('.jv-orb__L--energy')).opacity;
+      out.look = [o.dataset.look, o.dataset.alert];
+      const stops = (cls) => [...beam.querySelectorAll('radialGradient')].map((g) => [...g.querySelectorAll('stop')].map((s) => [+s.getAttribute('offset') * 3, +s.getAttribute('stop-opacity')]));
+      out.stops = stops(); out.filters = beam.querySelectorAll('filter').length;
+      const corner = document.createElement('jv-orb'); corner.setAttribute('size', 'corner'); document.body.append(corner); await wait(60);
+      out.cornerHasBeam = !!corner.querySelector('.jv-orb__L--beam'); corner.remove();
+      return out; }""")
+    assert got["rest"] == 0 and got["up"] > 0.95 and got["upTransform"] in ("none", "matrix(1, 0, 0, 1, 0, 0)"), got
+    assert 0.15 < got["falling"] < 0.95 and got["down"] < 0.05, got            # still easing back after 0.45 s, gone by 1.5 s
+    assert got["look"][1] == "warn" and got["alert"] < 0.05 and got["alertEnergy"] == 1, got   # an alert keeps its own amber ring
+    # v0.48.0, redrawn from frames of Huw's reel: a tube just off the core. Three pictures over each other: the deep
+    # blue body, the cyan off the line, the white-hot line (then the soft bloom). Radii: 3 R across the stops.
+    body, mid, hot = got["stops"][0], got["stops"][1], got["stops"][2]      # each stop: [radius in R, how much light]
+
+    def at(stops, r):   # the light at r, read the way the browser draws it: a straight line between two stops
+        for (r0, a), (r1, b) in zip(stops, stops[1:], strict=False):
+            if r0 <= r <= r1:
+                return a + (b - a) * (r - r0) / ((r1 - r0) or 1)
+        return 0
+
+    def peak(stops):
+        return max(stops, key=lambda s: s[1])
+
+    for stops in (body, mid, hot):
+        assert stops[0] == [0, 0] and stops[-1][1] == 0 and at(stops, 0.8) == 0, stops[:4]   # nothing over the core
+    assert peak(hot)[1] > 0.85 and 1.05 <= peak(hot)[0] <= 1.25 and at(hot, 1.4) < 0.02, peak(hot)   # a thin line off the edge
+    assert at(mid, 1.3) > 0.3 > at(mid, 1.6), mid                                             # cyan bleeds a little way
+    assert at(body, 1.5) > 0.35 and at(body, 2.0) > 0.03 and at(body, 2.8) < 0.02, body       # the blue fades softly to about 2.5 R
+    out = [light for r, light in body if r >= peak(body)[0]]
+    assert all(a >= b - 0.001 for a, b in zip(out, out[1:], strict=False)), out               # outward it only ever fades
+    assert got["cornerHasBeam"] is False
+
+
+def test_one_short_flash_as_he_acts_and_none_when_nothing_may_move(hub):
+    hub.page.emulate_media(reduced_motion="no-preference")
+    page = hub.scene("orb-idle", theme="night", motion="full")
+    got = page.evaluate("""async () => {
+      const o = document.querySelector('.jv-orb-scene jv-orb'), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const flash = o.querySelector('.jv-orb__L--flash'), before = +getComputedStyle(flash).opacity;
+      o.beat('flash', '', 440, '_flashT'); await wait(90);
+      const during = [o.hasAttribute('data-flash'), getComputedStyle(flash).animationName, +getComputedStyle(flash).opacity];
+      await wait(520);
+      return { before, during, after: [o.hasAttribute('data-flash'), +getComputedStyle(flash).opacity] }; }""")
+    assert got["before"] == 0 and got["during"][0] is True and got["during"][1] == "jv-orb-flash" and got["during"][2] > 0.3, got
+    assert got["after"] == [False, 0], got
+
+
+def test_on_standby_the_rest_haze_is_off_so_the_sphere_is_not_a_blue_ring_around_a_hole(hub):
+    """His screenshot of 14 Dec: on standby the haze (made for the awake orb's white ring) showed inside the sphere."""
+    page = hub.scene("orb-standby", theme="night")
+    page.wait_for_timeout(900)
+    got = page.evaluate("""(() => { const o = document.querySelector('.jv-orb-scene jv-orb'), op = (n) => +getComputedStyle(o.querySelector('.jv-orb__L--' + n)).opacity;
+      return [o.dataset.look, op('glow'), op('sphere'), op('beam')]; })()""")
+    assert got == ["standby", 0, 1, 0]

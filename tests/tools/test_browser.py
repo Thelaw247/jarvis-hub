@@ -20,7 +20,7 @@ PAGES = {
       <h1>GE 122</h1><nav><a href="labs.html">Labs</a> <a href="news.html" target="_blank">News</a></nav>
       <form role="search" action="search.html" method="get"><input type="search" name="q" placeholder="Search the course">
       <button type="submit">Search</button></form>
-      <p>Lab 5 is in Engineering 1B71.</p></main></body></html>""",
+      <p>Lab 5 is in Engineering 1A10.</p></main></body></html>""",
     "labs.html": "<html><head><title>Labs</title></head><body><h1>Labs</h1><p>Lab 5: Trusses, Thursday 2 pm.</p></body></html>",
     "news.html": "<html><head><title>News</title></head><body><p>Midterm moved.</p></body></html>",
     "search.html": "<html><head><title>Results</title></head><body><p>1 result for your search</p></body></html>",
@@ -161,7 +161,7 @@ def test_act_mode_fills_the_form_but_leaves_the_send_for_him(site):
 
 
 def test_only_web_pages():
-    for bad in ("file:///C:/Users/dewet/secrets.txt", "http://127.0.0.1:8770/api/keys", "http://localhost:8765",
+    for bad in ("file:///C:/Users/you/secrets.txt", "http://127.0.0.1:8770/api/keys", "http://localhost:8765",
                 "http://192.168.1.4/router", "chrome://settings", "javascript:alert(1)"):
         with pytest.raises(ToolError):
             check_url(bad)

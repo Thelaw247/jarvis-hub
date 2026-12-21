@@ -11,6 +11,7 @@
 import { asDate, css, html, Jv } from "../../core/dom.js";
 import { el, registerGallery } from "../../core/scenes.js";
 import { store } from "../../core/store.js";
+import "../mini-chart/mini-chart.js";
 import { glance } from "../glance/glance.js";
 import { registerWindowKind } from "../../core/window-kinds.js";
 
@@ -55,10 +56,68 @@ export function taskKicker(win, s) {
   return { heading: "Claude", status: "Task", index: elapsed(task), meta: `${usd(task.cost_usd)} ${live ? "so far" : "spent"}` };
 }
 
+/** The steps so far, newest last (at most `keep`): what it did, and in the last place what it is doing now. */
+export function taskTrail(task, keep = 5) {
+  return (task.steps || []).filter((s) => s.state === "done" || s.state === "now").slice(-keep);
+}
+/** The sites it has read, once each, in the order it got to them (from the "Reading: site" steps). */
+export function taskSources(task) {
+  const sites = (task.steps || []).map((s) => /^Reading: ([a-z0-9.-]+\.[a-z]{2,})$/i.exec(s.label)?.[1]).filter(Boolean);
+  return [...new Set(sites)];
+}
+/** What it found, as plain structure: paragraphs, bullet points and bold. Built through html``, so every word of
+ *  it is escaped: it is text from outside, shown as text and never run as markup. */
+export function taskResult(text) {
+  const bold = (line) => line.split("**").map((part, i) => (i % 2 ? html`<strong>${part}</strong>` : html`${part.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")}`));
+  const blocks = [];
+  let list = null, rows = null;
+  const flush = () => {
+    if (!rows) return;
+    const [head, ...body] = rows;
+    blocks.push(html`<div class="jv-agent-task__table"><table>
+      <thead><tr>${head.map((c) => html`<th scope="col">${c.replace(/\*\*/g, "")}</th>`)}</tr></thead>
+      <tbody>${body.map((r) => html`<tr>${r.map((c) => html`<td>${bold(c)}</td>`)}</tr>`)}</tbody></table></div>`);
+    rows = null;
+  };
+  for (const raw of String(text || "").split("\n")) {
+    const line = raw.trim();
+    const item = /^(?:[-*\u2022]|\d+[.)])\s+(.*)$/.exec(line);
+    if (item) { (list ||= []).push(html`<li>${bold(item[1])}</li>`); continue; }
+    if (list) { blocks.push(html`<ul>${list}</ul>`); list = null; }
+    // v0.47.0: a small table, as a table (13 Dec: a comparison arrived as rows of bars and dashes)
+    if (/^\|.*\|$/.test(line)) {
+      if (/^\|[\s:|-]+\|$/.test(line)) continue;                       // the rule under the heading row
+      (rows ||= []).push(line.slice(1, -1).split("|").map((c) => c.trim()));
+      continue;
+    }
+    flush();
+    if (!line) continue;
+    const head = /^#{1,4}\s+(.*)$/.exec(line);
+    blocks.push(head ? html`<p><strong>${head[1].replace(/\*\*/g, "")}</strong></p>` : html`<p>${bold(line)}</p>`);
+  }
+  if (list) blocks.push(html`<ul>${list}</ul>`);
+  flush();
+  return blocks;
+}
+/** The small pictures of what it found (v0.47.0), only ones Jarvis saved himself: any other address is dropped. */
+export function taskPictures(task) {
+  return (task.pictures || []).filter((p) => /^\/api\/task-picture\/task-\d{6}-\d{1,4}-\d\.jpg$/.test(p.src || "") && p.alt).slice(0, 6);
+}
+
 class AgentTask extends Jv {
   static attrs = ["task-id"];
-  setup() { this.stop = store.subscribe((_s, keys) => { if (keys.has("tasks") || keys.has("approvals")) this.update(); }); }
-  teardown() { this.stop?.(); }
+  // v0.46.0: the Stage moves a window's content when it lays the windows out again (another window arrives, this one
+  // grows). Being moved is a disconnect and a connect; setup() runs only once, so the task used to stop following the
+  // store from then on and the window froze on the step it was showing. It now listens again whenever it is put back.
+  setup() { this.listen(); }
+  listen() { this.stop?.(); this.stop = store.subscribe((_s, keys) => { if (keys.has("tasks") || keys.has("approvals")) this.update(); }); }
+  teardown() { this.stop?.(); this.stop = null; }
+  rendered() {
+    if (!this.stop && this.isConnected) this.listen();
+    // the wall's charts get their numbers as data, never as markup
+    const board = (store.state.tasks || []).find((t) => t.id === this.getAttribute("task-id"))?.board;
+    this.querySelectorAll("jv-mini-chart[data-chart]").forEach((c) => { c.data = board?.charts?.[Number(c.dataset.chart)]?.bars || []; });
+  }
   render() {
     const task = (store.state.tasks || []).find((t) => t.id === this.getAttribute("task-id"));
     if (!task) return html`<p class="jv-muted">That task isn't here any more.</p>`;
@@ -68,9 +127,32 @@ class AgentTask extends Jv {
     const hero = task.thumb
       ? html`<figure class="jv-agent-task__view"><img src="${task.thumb.src}" alt="${task.thumb.alt}" loading="lazy" decoding="async"></figure>`
       : html`<h3 class="jv-agent-task__goal">${task.goal}</h3>`;
-    return html`<article class="jv-agent-task" data-state="${task.state}" aria-label="Claude task: ${task.goal}. ${word}.">
+    // v0.46.0 (his note of 12 Dec: a research ran in the background and "I would otherwise have had no idea"): the
+    // window shows the work. While it runs: each step as it happens, the newest marked. When it is done: what it
+    // found, in this same window, with the sites it read under it.
+    const trail = live ? taskTrail(task) : [];
+    const said = !live ? [...(task.transcript || [])].reverse().find((t) => t.who === "claude")?.text : "";
+    const sources = taskSources(task);
+    const pics = !live ? taskPictures(task) : [];
+    // the answer is its own "finished": no line that only says so above it (his note of 13 Dec)
+    const quiet = task.state === "done" && said;
+    // v0.49.0: what it found as a wall of tiles (his ask of 13 Dec, after Huw's Rose): the headline number, the
+    // photos, small bar charts and short cards, with the written answer beside them.
+    const board = !live ? task.board : null;
+    const tiles = [
+      board?.headline ? html`<div class="jv-agent-task__tile jv-agent-task__tile--stat"><p class="jv-agent-task__stat">${board.headline.value}</p><p class="jv-agent-task__cap">${board.headline.label}</p></div>` : "",
+      ...pics.map((p) => html`<figure class="jv-agent-task__tile jv-agent-task__tile--pic"><img src="${p.src}" alt="" loading="lazy" decoding="async" width="180" height="135"><figcaption>${p.alt}</figcaption></figure>`),
+      ...(board?.charts || []).map((c, i) => html`<div class="jv-agent-task__tile jv-agent-task__tile--chart"><jv-mini-chart data-chart="${i}" heading="${c.title}" type="bar" unit="${c.unit || ""}"></jv-mini-chart></div>`),
+      ...(board?.cards || []).map((c) => html`<div class="jv-agent-task__tile jv-agent-task__tile--card"><p class="jv-agent-task__card-title">${c.title}</p><p>${c.text}</p></div>`),
+    ].filter(Boolean);
+    return html`<article class="jv-agent-task${tiles.length ? " jv-agent-task--wall" : ""}" data-state="${task.state}" aria-label="Claude task: ${task.goal}. ${word}.">
       ${hero}
-      <p class="jv-agent-task__line">${mark || html`<span class="jv-sr">${word}: </span>`}${taskLine(task)}</p>
+      ${trail.length > 1 || task.state === "running" ? html`<ol class="jv-agent-task__trail" aria-label="What it has done so far">
+        ${trail.slice(0, -1).map((s) => html`<li>${s.label}</li>`)}</ol>` : ""}
+      ${quiet ? "" : html`<p class="jv-agent-task__line">${mark || html`<span class="jv-sr">${word}: </span>`}${live && task.state === "running" ? html`<span class="jv-agent-task__now" aria-hidden="true"></span>` : ""}${taskLine(task)}</p>`}
+      ${tiles.length ? html`<div class="jv-agent-task__wall" role="group" aria-label="What it found, at a glance">${tiles}</div>` : ""}
+      ${said ? html`<div class="jv-agent-task__result" tabindex="0" aria-label="What it found">${taskResult(said)}</div>` : ""}
+      ${sources.length ? html`<p class="jv-agent-task__sources"><span class="jv-sr">Sites it read: </span>${sources.slice(0, 8).map((d) => html`<span class="jv-agent-task__site">${d}</span>`)}</p>` : ""}
       <p class="jv-agent-task__tools">
         ${live ? html`<button type="button" class="jv-btn jv-btn--small" data-act="stop" data-target="${task.id}" data-key="stop">Stop<span class="jv-sr"> the task: ${task.goal}</span></button>` : ""}
         <button type="button" class="jv-btn jv-btn--small" data-nav="/activity/tasks/${task.id}" data-key="open">Open<span class="jv-sr">: the steps, files and undo for ${task.goal}</span></button>

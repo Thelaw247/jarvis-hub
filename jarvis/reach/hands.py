@@ -8,6 +8,7 @@ also does three small things here when the core asks over that same paired conne
   open     a web page in his browser, a document inside his Class Content folder, or the Claude app.
   files    create a text file, make a folder, move or rename, in his four folders only (jarvis.reach.files: never
            deletes, never overwrites, every change can be taken back). The core asks him first.
+  bluetooth  connect or disconnect a paired speaker or headphones (jarvis.reach.bluetooth), or list them.
   app      open an installed application by its name (jarvis.reach.apps: a Start Menu match or nothing).
 
 Nothing else: no commands, no typing, no reading inside a window, no path outside those folders.
@@ -21,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from jarvis.reach.classes import find_root
-from jarvis.reach.desktop import Desktop, Rect, Win
+from jarvis.reach.desktop import Desktop, Rect, Win, in_front
 from jarvis.reach.workfiles import OPENABLE
 
 CLAUDE_APP, CLAUDE_WEB = "claude://", "https://claude.ai/new"
@@ -62,14 +63,22 @@ def run(kind: str, args: dict | None = None, *, desktop: Any = None, opener: Cal
         from jarvis.reach import files  # noqa: PLC0415
 
         return files.run(args)
+    if kind == "bluetooth":
+        from jarvis.reach import bluetooth  # noqa: PLC0415
+
+        return bluetooth.run(str(args.get("action") or ""), str(args.get("device") or ""))
     if kind == "app":
         from jarvis.reach import apps  # noqa: PLC0415
 
-        return apps.open_app(str(args.get("app") or ""), opener=opener)
+        start = opener or getattr(os, "startfile", None)
+        name = str(args.get("app") or "")
+        return apps.open_app(name, opener=in_front(start, desktop, hint=name) if start is not None else None)
     if kind == "open":
         opener = opener or getattr(os, "startfile", None)   # Windows: the thing's own app
         if opener is None:
             return {"ok": False, "why": "not_windows"}
+        hint = "claude" if args.get("app") == "claude" else Path(str(args.get("file") or "")).stem
+        opener = in_front(opener, desktop, hint=hint)        # v0.29.2: in front of the hub, not underneath it
         try:
             if args.get("app") == "claude":
                 if running():

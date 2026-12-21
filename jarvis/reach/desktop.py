@@ -5,12 +5,25 @@ Canvas page on one half, Claude on the other), and ask first so he can stop typi
 
 `tile` and `match` are plain arithmetic and text (tested anywhere). `Desktop` talks to Windows itself through ctypes:
 no extra package, a few milliseconds. It only moves and sizes windows; it never closes one, types into one or reads
-what is inside one. Window titles are read only when he asks for an arrangement, and are not kept.
+what is inside one. Window titles are read only when he asks for an arrangement or Jarvis opens something for him
+(to find the window that just appeared), and are not kept or logged.
+
+v0.29.2, his report of 2026-11-27: with no monitor the hub fills the laptop's only screen, and whatever Jarvis opened
+came up underneath it. Windows doesn't let a program in the background put a new window in front of the one in use,
+and Jarvis's core is always in the background. `in_front` wraps any opener: it notes the windows that are open, starts
+the thing, then finds the window that appeared and lifts it over the hub (`Desktop.bring_new`, `Desktop.raise_`).
 """
 from __future__ import annotations
 
+import logging
 import sys
+import threading
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
+
+log = logging.getLogger("jarvis.desktop")
 
 HUB_TITLE = "Jarvis Hub"
 SKIP_TITLES = ("Program Manager", "Windows Input Experience", "Settings", "Jarvis Windows")
@@ -72,15 +85,63 @@ def match(asks: list[str], windows: list[Win]) -> tuple[list[Win], list[str]]:
     return found, missing
 
 
+def working_screen(windows: list[Win]) -> int | None:
+    """The screen he is working on: the one holding his front window (the hub's own windows don't count, and a
+    minimised window is not in front of anything). None when he has nothing open."""
+    return next((w.screen for w in windows if not w.minimized and w.title.strip()
+                 and not w.title.startswith((HUB_TITLE, "Jarvis Windows"))), None)
+
+
+def free_screen(screens: int, windows: list[Win]) -> int | None:
+    """The screen he is NOT working on (v0.51.0, his note of 15 Dec: Jarvis "did not think to not open them on the
+    window I am currently working on"). None with one screen, or when he has nothing open."""
+    at = working_screen(windows)
+    if screens < 2 or at is None:
+        return None
+    return next((i for i in range(screens) if i != at), None)
+
+
 def pick_screen(screens: list[Rect], windows: list[Win], want: str) -> int:
     """Which screen to lay out. "laptop" (the default) is the one the hub is not on, since the hub lives on his
-    monitor; with one screen, or no hub open, it is the first. "monitor" is the one with the hub."""
+    monitor; with one screen, or no hub open, it is the first. "monitor" is the one with the hub. "free" is the one
+    he is not working on right now (falls back to "laptop" when that cannot be told)."""
+    if want == "free":
+        free = free_screen(len(screens), windows)
+        if free is not None:
+            return free
+        want = "laptop"
     hub = next((w.screen for w in windows if w.title.startswith(HUB_TITLE)), None)
     if len(screens) < 2 or hub is None:
         return 0
     if want == "monitor":
         return hub
     return next(i for i in range(len(screens)) if i != hub)
+
+
+def in_front(opener: Callable[[str], Any], desktop: Any = None, *, hint: str = "", wait_s: float = 6.0,
+             background: bool = True, found: Callable[[Any], None] | None = None) -> Callable[[str], Any]:
+    """An opener that also brings what it opened to the front. The opening itself is unchanged and returns at once;
+    the lifting happens on its own thread (a new app can take seconds to show a window) and can never fail the open."""
+    def go(target: str) -> Any:
+        desk = desktop if desktop is not None else Desktop()
+        before = None
+        try:
+            before = desk.snapshot() if getattr(desk, "ok", False) else None
+        except Exception:  # noqa: BLE001
+            before = None
+        out = opener(target)
+        if before is not None:
+            def lift() -> None:
+                try:
+                    desk.bring_new(before, hint=hint, wait_s=wait_s, found=found)
+                except Exception as exc:  # noqa: BLE001
+                    log.warning("desktop.lift_failed", extra={"jv": {"error": type(exc).__name__}})
+            if background:
+                threading.Thread(target=lift, name="jarvis-lift", daemon=True).start()
+            else:
+                lift()
+        return out
+    return go
 
 
 class Desktop:
@@ -182,6 +243,88 @@ class Desktop:
         user32.EnumWindows(proc_t(each), 0)
         return out
 
+    def snapshot(self) -> dict[int, str]:
+        """Which windows are open right now (handle -> title), to compare with a moment later. Held in memory only."""
+        return {w.handle: w.title for w in self.windows()}
+
+    def bring_new(self, before: dict[int, str], *, hint: str = "", wait_s: float = 6.0, every_s: float = 0.2,
+                  settle_s: float = 1.2, sleep: Callable[[float], None] = time.sleep,
+                  clock: Callable[[], float] = time.monotonic, found: Callable[[Any], None] | None = None) -> bool:
+        """Find the window that appeared since ``before`` and bring it to the front. A brand-new window is taken at
+        once. An open window whose title changed (a browser that took the file as a new tab) is taken if nothing new
+        shows within ``settle_s``. Failing both, the open window named like ``hint`` (the app was already running).
+        The hub itself is never the answer. → whether something was brought forward."""
+        t0, changed = clock(), None
+        how, win = "none", None
+        while True:
+            now = [w for w in self.windows() if not w.title.startswith(HUB_TITLE)]
+            new = next((w for w in now if w.handle not in before), None)
+            if new is not None:
+                how, win = "new", new
+                break
+            changed = changed or next((w for w in now if before.get(w.handle) != w.title), None)
+            waited = clock() - t0
+            if changed is not None and waited >= settle_s:
+                how, win = "changed", changed
+                break
+            if waited >= wait_s:
+                named = match([hint], now)[0] if hint.strip() else []
+                if named:
+                    how, win = "named", named[0]
+                break
+            sleep(every_s)
+        if found is not None and win is not None:
+            found(win)   # v0.34.0: so Jarvis knows which window is the thing he opened (jarvis.reach.opened)
+        ok = self.raise_(win) if win is not None else False
+        # field names the log keeps (jarvis.core.logs.KEEP): before v0.34.0 "how" and "ok" were silently dropped
+        log.info("desktop.brought_forward", extra={"jv": {"kind": how, "status": "ok" if ok else "none", "ms": round((clock() - t0) * 1000)}})
+        return ok
+
+    def raise_(self, win: Win) -> bool:
+        """Lift one window above everything (the full-screen hub included) and hand it the keyboard, since he asked
+        for it. The lift (top-most for an instant, then ordinary again) works from the background; taking the
+        keyboard needs Windows' agreement, so it borrows the input queue of the window in use for a moment. → lifted."""
+        if not self.ok:
+            return False
+        ctypes, wintypes, user32, _ = self._api()
+        user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+        user32.BringWindowToTop.argtypes = [wintypes.HWND]
+        user32.GetForegroundWindow.restype = wintypes.HWND
+        user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.c_void_p]
+        user32.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
+        me = ctypes.windll.kernel32.GetCurrentThreadId()
+        front = user32.GetForegroundWindow()
+        other = user32.GetWindowThreadProcessId(front, None) if front else 0
+        joined = bool(other and other != me and user32.AttachThreadInput(me, other, True))
+        try:
+            if user32.IsIconic(win.handle):
+                user32.ShowWindow(win.handle, 9)                    # SW_RESTORE
+            flags = 0x0001 | 0x0002 | 0x0040                        # SWP_NOSIZE | SWP_NOMOVE | SWP_SHOWWINDOW
+            lifted = bool(user32.SetWindowPos(win.handle, wintypes.HWND(-1), 0, 0, 0, 0, flags | 0x0010))   # top-most, no focus yet
+            user32.SetWindowPos(win.handle, wintypes.HWND(-2), 0, 0, 0, 0, flags | 0x0010)                  # ordinary again, still in front
+            user32.BringWindowToTop(win.handle)
+            user32.SetForegroundWindow(win.handle)
+            return lifted
+        finally:
+            if joined:
+                user32.AttachThreadInput(me, other, False)
+
+    def idle_s(self) -> float | None:
+        """Seconds since he last touched the keyboard or mouse (None when it can't be told). Talking to Jarvis is not
+        input, so this is how "he is in the middle of typing something" is told from "he is waiting on Jarvis"."""
+        if not self.ok:
+            return None
+        ctypes, wintypes, user32, _ = self._api()
+
+        class LastInput(ctypes.Structure):
+            _fields_ = [("cbSize", wintypes.UINT), ("dwTime", wintypes.DWORD)]
+
+        info = LastInput()
+        info.cbSize = ctypes.sizeof(info)
+        if not user32.GetLastInputInfo(ctypes.byref(info)):
+            return None
+        return max(0.0, ((ctypes.windll.kernel32.GetTickCount() - info.dwTime) & 0xFFFFFFFF) / 1000.0)
+
     def place(self, win: Win, rect: Rect) -> bool:
         """Put one window exactly there (restored first if it was minimized or maximized), on top, without stealing
         the keyboard from whatever he is typing in."""
@@ -198,7 +341,12 @@ class Desktop:
                 # Windows draws an invisible border around most windows: without this the halves leave a gap
                 pad_l, pad_r, pad_b = frame.left - outer.left, outer.right - frame.right, outer.bottom - frame.bottom
             flags = 0x0010 | 0x0040                                 # SWP_NOACTIVATE | SWP_SHOWWINDOW
-            return bool(user32.SetWindowPos(win.handle, 0, rect.x - pad_l, rect.y, rect.w + pad_l + pad_r, rect.h + pad_b, flags))
+            ok = bool(user32.SetWindowPos(win.handle, 0, rect.x - pad_l, rect.y, rect.w + pad_l + pad_r, rect.h + pad_b, flags))
+            # v0.29.2: "on top" has to hold over the full-screen hub too (one screen, no monitor): from the background
+            # a plain move stays underneath it. Top-most for an instant, then ordinary again; the keyboard stays put.
+            user32.SetWindowPos(win.handle, wintypes.HWND(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)
+            user32.SetWindowPos(win.handle, wintypes.HWND(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)
+            return ok
         finally:
             if old:
                 user32.SetThreadDpiAwarenessContext(old)

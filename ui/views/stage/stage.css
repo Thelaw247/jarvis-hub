@@ -34,6 +34,11 @@ jv-view-stage { display: block; height: 100%; }
 .jv-stage--standby .jv-stage__standby { opacity: 1; visibility: visible; transition: opacity var(--t-fly) var(--ease) 120ms, visibility 0s; }
 .jv-stage--standby .jv-stage__canvas { pointer-events: none; }
 .jv-stage__centre { display: grid; justify-items: center; }
+/* the quiet line (v0.33.0): what is overdue, under the clock. Ordinary ink; the only red is its small mark. */
+.jv-stage__wants { margin: 14px 0 0; max-width: min(46ch, 80cqw); font-size: 14px; line-height: 1.4; color: var(--text); text-align: center; }
+.jv-stage__wants[hidden] { display: none; }
+.jv-stage__wants b { font-weight: 600; }
+.jv-stage__wants span { color: var(--muted); }
 .jv-stage__standby { container-type: size; }
 /* HUD v3 (§14 decision 1): like Huw's standby, a small sphere (its ornaments about 1/6 of the screen's width)
    over the small clock (<jv-clock small>: mono time, tiny tracked date); the clock never dominates. The orb's

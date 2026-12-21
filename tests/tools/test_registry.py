@@ -97,7 +97,7 @@ def test_a_signed_out_service_is_asked_again_and_says_what_to_do_if_it_is_still_
     reg = Registry()
     canvas = Canvas()
     out = asyncio.run(reg.run("canvas_find", {"query": "lab"}, ctx(canvas=canvas)))
-    assert out.is_error and "sign in first" in out.content and "Call sign_in with site canvas" in out.content
+    assert out.is_error and "isn't signed in" in out.content and "Only on his yes, call sign_in with site canvas" in out.content
     assert canvas.needs_sign_in is True
 
 
@@ -153,5 +153,5 @@ def test_the_index_names_every_ability_in_one_line_each():
     reg = Registry()
     text = reg.index_text()
     assert all(f"- {tid}:" in text for tid in reg.specs)
-    assert len(text) < 3000  # ~600-700 tokens in the cached prefix
+    assert len(text) < 4300  # ~850 tokens in the cached prefix (25 abilities since v0.35.0; one line each is still the rule)
     assert TOOLS_DIR.name == "tools"

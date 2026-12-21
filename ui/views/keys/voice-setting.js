@@ -26,16 +26,22 @@ export class VoiceSetting extends HTMLElement {
       <p class="jv-keys__line jv-voice__now" role="status"></p>
       <div class="jv-row jv-voice__hear" data-setting="cloud_hearing"><p class="jv-row__text"><b>Cloud hearing</b><span data-hear></span></p>
         <button type="button" class="jv-switch" role="switch" aria-checked="false" aria-label="Cloud hearing"
-          data-args='{"value":true}' data-key="cloud-hearing" disabled></button></div>`;
+          data-args='{"value":true}' data-key="cloud-hearing" disabled></button></div>
+      <div class="jv-row jv-voice__hear" data-setting="expressive_voice"><p class="jv-row__text"><b>Expressive voice</b><span data-express></span></p>
+        <button type="button" class="jv-switch" role="switch" aria-checked="false" aria-label="Expressive voice"
+          data-args='{"value":true}' data-key="expressive-voice" disabled></button></div>`;
     this.input = this.querySelector("input");
     this.button = this.querySelector("button");
     this.now = this.querySelector(".jv-voice__now");
     this.button.addEventListener("click", () => this.save());
     this.input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); this.save(); } });
-    this.load().finally(() => { this.hearSwitch.disabled = this.input.disabled; });   // usable when the voice field is
+    this.load().finally(() => { this.hearSwitch.disabled = this.expressSwitch.disabled = this.input.disabled; });   // usable when the voice field is
     // v0.25.0: who writes down what he says. ElevenLabs (fast on a busy laptop; the sound leaves it) or this laptop.
     this.hearSwitch = this.querySelector("[data-key='cloud-hearing']");
     this.hearSwitch.addEventListener("click", () => bridge.act("set", "cloud_hearing", JSON.parse(this.hearSwitch.dataset.args)));
+    // v0.32.0: which ElevenLabs model speaks. Eleven v4 Turbo (his pick at the voice audition) or Flash v2.5.
+    this.expressSwitch = this.querySelector("[data-key='expressive-voice']");
+    this.expressSwitch.addEventListener("click", () => bridge.act("set", "expressive_voice", JSON.parse(this.expressSwitch.dataset.args)));
     this.listen();
   }
 
@@ -54,6 +60,12 @@ export class VoiceSetting extends HTMLElement {
     this.querySelector("[data-hear]").textContent = on
       ? "On: ElevenLabs writes down what you say to Jarvis, so the sound of it leaves the laptop. If it can't be reached, the laptop takes over by itself."
       : "Off: what you say is written down on the laptop and never leaves it. Turn it on if he is slow to hear you or drops words; the sound of what you say to him then goes to ElevenLabs. The key needs the Speech to Text permission.";
+    const lively = s.settings?.expressive_voice === true;
+    this.expressSwitch.setAttribute("aria-checked", String(lively));
+    this.expressSwitch.dataset.args = JSON.stringify({ value: !lively });
+    this.querySelector("[data-express]").textContent = lively
+      ? "On: Jarvis speaks with ElevenLabs' expressive model (Eleven v4 Turbo), from his next reply. If it can't be reached, he uses the plain voice for that reply."
+      : "Off: Jarvis speaks with the plain, fast model (Flash v2.5). Turn it on for the voice you picked at the audition.";
   }
 
   async load() {

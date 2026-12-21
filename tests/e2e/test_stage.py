@@ -129,7 +129,8 @@ def test_on_the_hub_brings_the_windows_back_to_the_home_page(hub):
     page.evaluate("window.__jarvis.bridge.act('set', 'stage', { value: 'hub' })")
     page.wait_for_selector(".jv-now__canvas > jv-window[window-id=w-pps7]", timeout=2_000)
     assert page.get_attribute("html", "data-home") is None and not page.is_visible(".jv-now__stage")
-    assert page.locator(".jv-now__canvas > jv-window[window-id]").count() == 4 and page.is_visible("jv-now-card")
+    # v0.63.0 (his report of 21 Dec): with Jarvis's windows up on the hub, the Now card makes way for them
+    assert page.locator(".jv-now__canvas > jv-window[window-id]").count() == 4 and not page.is_visible("jv-now-card")
     page.evaluate("window.__jarvis.bridge.act('set', 'stage', { value: 'window' })")
     page.wait_for_function("document.documentElement.dataset.home === 'calm'", timeout=2_000)
     assert not page.is_visible(".jv-now__canvas")
@@ -215,3 +216,22 @@ def test_windows_arrive_out_of_the_orb_once_the_stage_is_on_screen(hub):
     assert flying >= 1  # the windows come out of the orb
     page.wait_for_function(f"!document.querySelector('{sec}').classList.contains('jv-stage--docking')", timeout=3000)
     hub.page.emulate_media(reduced_motion="reduce")
+
+
+def test_overdue_work_is_a_quiet_line_under_the_clock_and_the_orb_is_red_only_for_jarvis(hub):
+    """v0.33.0, his decision of 28 Nov: no red block saying Critical. The thing and since when, in ordinary ink."""
+    page = hub.scene("stage-active")
+    page.evaluate("""() => { const st = window.__jarvis.store, rail = structuredClone(st.state.rail);
+        const item = rail.slots.homework.items[0];
+        Object.assign(item, { state: "critical", title: "PHYS 152 Assignment 5", detail: "Overdue since Wed 8 pm" });
+        rail.slots.homework.worst = "critical";
+        st.apply({ v: 2, type: "rail.updated", ts: "", data: rail }); }""")
+    page.wait_for_timeout(150)
+    line = page.locator(".jv-stage__wants")
+    assert "PHYS 152 Assignment 5" in line.text_content() and "Overdue since Wed 8 pm" in line.text_content()
+    assert line.get_attribute("hidden") is None and line.locator(".jv-glance").count() == 1
+    assert page.get_attribute(".jv-stage__orb", "alert") is None and page.get_attribute("#orb", "alert") is None
+    page.evaluate("window.__jarvis.store.apply({ v: 2, type: 'orb.state', ts: '', data: { state: 'idle', alert: 'crit' } })")
+    page.wait_for_timeout(150)
+    assert page.get_attribute(".jv-stage__orb", "alert") == "crit"                    # a problem with Jarvis himself
+    assert hub.problems == []

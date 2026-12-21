@@ -147,7 +147,7 @@ def test_reach_settings_are_checked(hub):
     assert hub.act("set", "reach:tool:github", {"value": True})["ok"] is False  # needs sign-in first
     assert hub.act("set", "reach:folders", {"value": ["Documents", " OneDrive/Class Content ", "documents"]}) == {"ok": True}
     assert hub.state["reach"]["folders"] == ["Documents", "OneDrive\\Class Content"]
-    for bad in (["C:\\"], ["Users\\dewet\\AppData\\Roaming"], ["Documents\\..\\.."], ["C:\\Windows\\System32"]):
+    for bad in (["C:\\"], ["Users\\you\\AppData\\Roaming"], ["Documents\\..\\.."], ["C:\\Windows\\System32"]):
         assert hub.act("set", "reach:folders", {"value": bad})["ok"] is False
     assert hub.state["reach"]["folders"] == ["Documents", "OneDrive\\Class Content"]
     assert hub.act("set", "reach:caps", {"task_usd": 6, "day_usd": 5})["ok"] is False

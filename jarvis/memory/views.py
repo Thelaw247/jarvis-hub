@@ -1,6 +1,7 @@
 """How memory is shown: source tags for the model (MEMORY §5) and the hub's contract shapes (contracts/)."""
 from __future__ import annotations
 
+import contextlib
 import json
 import sqlite3
 from datetime import datetime
@@ -131,3 +132,25 @@ def standing_lines(conn: sqlite3.Connection, limit: int = 8) -> list[str]:
         "SELECT text, scope FROM facts WHERE status='active' AND privacy_tier < 2"
         " AND kind IN ('preference','procedure','correction') ORDER BY pinned DESC, importance DESC, id DESC LIMIT ?", (limit,))
     return [r["text"] + (f" ({r['scope']})" if r["scope"] else "") for r in rows]
+
+
+def known_lines(conn: sqlite3.Connection, limit: int = 80, chars: int = 5000) -> list[str]:
+    """v0.61.0: what he has told Jarvis about his life, each with the day he said it, for every prompt: promises and
+    decisions first, then the rest by importance and newest. Bar level 7 (21 Dec): recall matches words, so "do I
+    owe anyone anything" never found "Promised Riley ...", and "philosophy" never found "PHIL 120". Small enough to
+    read whole; his rules stay in standing_lines. Tier-2 stays out. Read-only."""
+    rows = conn.execute(
+        "SELECT text, COALESCE(valid_from, recorded_at) AS said FROM facts WHERE status='active' AND privacy_tier < 2"
+        " AND kind NOT IN ('preference','procedure','correction')"
+        " ORDER BY kind IN ('commitment','decision') DESC, pinned DESC, importance DESC, id DESC LIMIT ?", (limit,))
+    out = []
+    for r in rows:
+        day = ""
+        with contextlib.suppress(Exception):
+            when = datetime.fromisoformat(str(r["said"]).replace("Z", "+00:00"))
+            when = when.astimezone() if when.tzinfo else when          # his day, not the UTC one
+            day = f"{when:%b} {when.day}" + (f" {when.year}" if when.year != datetime.now().year else "") + ": "
+        if sum(len(x) + 8 for x in out) + len(day + r["text"]) > chars:
+            continue                    # about a thousand tokens at most in every prompt; a shorter line may still fit
+        out.append(day + r["text"])
+    return out

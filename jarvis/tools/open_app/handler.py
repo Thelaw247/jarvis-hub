@@ -1,8 +1,19 @@
 """open_app: any installed application, by name (jarvis.reach.apps: a Start Menu match or nothing opens)."""
 import asyncio
+import os
 
 from jarvis.reach import apps
+from jarvis.reach.desktop import in_front
 from jarvis.tools.base import Result, ToolContext, ToolError
+
+
+def not_found(name: str, near: list[str]) -> str:
+    """What Jarvis is told when no app has that name (the Jarvis Bar replays it too)."""
+    if not near:
+        return f"No application called \"{name}\" is installed on that laptop. Ask which he means, or offer its website."
+    return (f"No application called \"{name}\" is installed on that laptop. Installed names that sound like it, closest"
+            f" first: {', '.join(near)}. If one fits what he is doing, open it now with open_app and say which you took;"
+            " ask him only if none fits.")
 
 
 async def run(args: dict, ctx: ToolContext) -> Result:
@@ -10,7 +21,18 @@ async def run(args: dict, ctx: ToolContext) -> Result:
     if not name:
         raise ToolError("Say which application.")
     if getattr(ctx, "here", False):
-        answer = await asyncio.to_thread(apps.open_app, name)
+        start = getattr(os, "startfile", None)   # v0.29.2: lifted over the hub once its window shows
+        desk, book = getattr(ctx, "desktop", None), getattr(ctx, "opened", None)
+        if book is not None:   # v0.34.0: opened by Jarvis earlier and still open: lift it, don't start it twice
+            win = await asyncio.to_thread(book.window, name, desk)
+            if win is not None:
+                await asyncio.to_thread(desk.raise_, win)
+                return Result(f"{name} was open already (you opened it earlier): brought to the front. One short line.")
+        found = (lambda win: book.add(name, "app", win)) if book is not None else None
+        opener = in_front(start, desk, hint=name, found=found) if start is not None else None
+        answer = await asyncio.to_thread(lambda: apps.open_app(name, opener=opener))
+        if book is not None and answer.get("ok"):
+            book.add(name, "app")
     elif getattr(ctx, "hands", None) is not None:
         try:
             answer = await ctx.hands("app", {"app": name})
@@ -22,6 +44,5 @@ async def run(args: dict, ctx: ToolContext) -> Result:
     if answer.get("ok"):
         return Result(f"Opened {answer.get('opened') or name} on his laptop. One short line.")
     if answer.get("why") == "not_found":
-        near = ", ".join(answer.get("near") or [])
-        raise ToolError(f"No application called \"{name}\" is installed on that laptop." + (f" Close matches: {near}." if near else "") + " Ask which he means.")
+        raise ToolError(not_found(name, answer.get("near") or []))
     raise ToolError("That application wouldn\'t open on that laptop. Say so in a few words.")

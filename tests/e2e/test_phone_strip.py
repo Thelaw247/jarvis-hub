@@ -33,7 +33,8 @@ def test_the_strip_reads_the_orb_through_orbview(hub):
     page = hub.scene("strip-standby")
     assert page.inner_text(".jv-strip__state") == "Standby" and page.get_attribute(".jv-strip jv-orb", "state") == "standby"
     page = hub.scene("strip-critical")
-    assert page.inner_text(".jv-strip__state") == "Critical" and page.get_attribute(".jv-strip jv-orb", "alert") == "crit"
+    # v0.33.0: overdue work no longer turns Jarvis red or prints "Critical"; it is the quiet line below
+    assert page.inner_text(".jv-strip__state") not in ("Critical", "Problem") and page.get_attribute(".jv-strip jv-orb", "alert") is None
     line = page.inner_text(".jv-strip__next")
     assert "GE 122 · PPS 7" in line and "Overdue since Wed 8 pm" in line and "Now" in line
     assert page.locator(".jv-strip__rail .jv-glance").count() == 0  # the critical thing is named once, not twice
@@ -58,7 +59,7 @@ def test_game_mode_shows_only_critical_and_leaves_a_recap(hub):
     page = hub.scene("strip-game")
     assert page.locator(".jv-strip--hidden").count() == 1 and page.locator(".jv-strip jv-orb").count() == 0
     page = hub.scene("strip-game-critical")
-    assert page.locator(".jv-strip--hidden").count() == 0 and page.get_attribute(".jv-strip jv-orb", "alert") == "crit"
+    assert page.locator(".jv-strip--hidden").count() == 0 and page.get_attribute(".jv-strip jv-orb", "alert") is None
     assert "GE 122 · PPS 7" in page.inner_text(".jv-strip") and page.locator(".jv-strip__rail").count() == 0
 
     # live: the strip notes when the game starts and ends, and counts what came in meanwhile by Rail slot
@@ -181,6 +182,8 @@ def test_the_phone_orb_says_standby_and_shows_the_critical_alert(hub):
     page = hub.scene("phone-standby", size="phone")
     assert page.get_attribute("#orb", "state") == "standby"
     page = hub.scene("phone-critical", size="phone")
+    assert page.get_attribute("#orb", "alert") is None                              # v0.33.0: the Rail row says it, the orb doesn't
+    apply(page, "orb.state", {"state": "idle", "alert": "crit"})                    # Jarvis's own trouble still does
     assert page.get_attribute("#orb", "alert") == "crit"
     assert page.locator("#rail [data-slot=homework] [data-glance]").get_attribute("data-glance") == "critical"
     assert hub.problems == []

@@ -11,7 +11,7 @@ export const DIAL_SAMPLES = {
     label: "Afternoon: done, next, upcoming, due tonight", now: at("15:40"),
     items: [
       { id: "dial-ge", kind: "class", start: at("10:00"), end: at("11:20"), title: "GE 122 lecture 21", where: "ENGR 1A10", state: "done" },
-      { id: "dial-chem", kind: "lab", start: at("13:30"), end: at("15:20"), title: "CHEM 142 lab 4", where: "Thorvaldson 173", state: "done" },
+      { id: "dial-chem", kind: "lab", start: at("13:30"), end: at("15:20"), title: "CHEM 142 lab 4", where: "Thorvaldson 130", state: "done" },
       { id: "dial-review", kind: "block", start: at("16:00"), end: at("16:45"), title: "GE 122 review", where: "Your desk", state: "next" },
       { id: "dial-pps", kind: "block", start: at("19:00"), end: at("20:30"), title: "PPS 7 · Q7 to 12", where: "Your desk", state: "upcoming" },
       { id: "dial-webwork", kind: "due", start: at("23:59"), title: "WeBWorK 9", state: "upcoming" },
@@ -29,7 +29,7 @@ export const DIAL_SAMPLES = {
   overdue: {
     label: "Overdue: one older than the face (pinned), one inside it", now: at("15:40"),
     items: [
-      { id: "dial-chem", kind: "lab", start: at("13:30"), end: at("15:20"), title: "CHEM 142 lab 4", where: "Thorvaldson 173", state: "done" },
+      { id: "dial-chem", kind: "lab", start: at("13:30"), end: at("15:20"), title: "CHEM 142 lab 4", where: "Thorvaldson 130", state: "done" },
       { id: "dial-quiz", kind: "due", start: at("12:00"), title: "Pre-lab quiz", state: "overdue" },
       { id: "dial-memo", kind: "due", start: at("15:00"), title: "Design memo 2", state: "overdue" },
       { id: "dial-review", kind: "block", start: at("16:00"), end: at("16:45"), title: "GE 122 review", where: "Your desk", state: "next" },

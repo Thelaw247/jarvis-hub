@@ -121,8 +121,10 @@ export function nowSummary(card, hide = new Set()) {
   if (next) return { hero: next.title, line: [next.when, next.where].filter(Boolean).join(" · ") };
   if (flag) return { hero: flag.text, line: "" };
   const day = card?.day;
-  if (day?.total) return { hero: `${day.done} / ${day.total}`, line: "done today", number: true };  // no filler: the day's count is the fact
-  return { hero: card ? "Nothing booked" : "Nothing on the card yet", line: card ? "The rest of the day is yours." : "Jarvis builds it when your day starts." };
+  // v0.49.0 (his note of 13 Dec: "the default window that says everything is done [is] extremely annoying"): with
+  // nothing next and nothing flagged the panel has nothing to tell him, so `quiet` says: don't show it at all
+  if (day?.total) return { hero: `${day.done} / ${day.total}`, line: "done today", number: true, quiet: day.done >= day.total };  // no filler: the day's count is the fact
+  return { hero: card ? "Nothing booked" : "Nothing on the card yet", line: card ? "The rest of the day is yours." : "Jarvis builds it when your day starts.", quiet: true };
 }
 
 /** → an Element for the window body. */

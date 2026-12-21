@@ -2,6 +2,7 @@
 
 The app starts live; the demo day is only behind --demo (JARVIS_HUB_MODE=demo, which the test suite sets)."""
 import logging
+from pathlib import Path
 
 import httpx
 import pytest
@@ -56,7 +57,10 @@ def test_live_passes_the_cores_state_and_actions_through(core):
         assert state["mode"] == "live" and state["orb"]["state"] == "idle"  # the core's own state
         answer = c.post("/api/act", json={"action": "no-such-action", "target": "x"})
         assert answer.status_code == 400  # the core answered (unknown action), not the hub
-        assert c.get("/api/health").json()["core"] == "connected"
+        health = c.get("/api/health").json()
+        assert health["core"] == "connected"
+        # v0.63.0: the hub's corner shows the version the core is really running
+        assert health["core_version"] == (Path(__file__).resolve().parent.parent / "VERSION").read_text().strip()
 
 
 def test_a_core_that_doesnt_answer_reads_as_offline(monkeypatch):

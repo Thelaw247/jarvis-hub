@@ -49,6 +49,7 @@
   --orb-light: #b4512a; --orb-ring: #b4512a; --orb-glow: rgba(180, 81, 42, 0.22); --orb-halo: #5c9471; --orb-muted: #8f826d;
   --orb-line: #3d342a; --orb-line-dim: #3d342a99;
   --orb-edge: #c56d47; --orb-deep: #8c3a1b; --orb-band: #a84a25;
+  --orb-beam: #b4512a; --orb-beam-mid: #d98a5c; --orb-beam-hot: #f6dccd;
   --glass: #fffbf3e0; --glass-strong: #fffbf3f2; --glass-edge: #8a7d68; --glass-edge-rest: #8a7d68; --glass-ghost: #8a7d6859; --glass-ghost-2: #8a7d6833;
   --title-plate: #b4512a; --on-title-plate: #fffbf3; --plate-tick: #b4512a; --glass-top: #ffffff00;
   --grain-opacity: 0; --vignette: #ede4d300;
@@ -61,6 +62,8 @@
   /* strokes: line = HUD strokes and ticks · line-dim = inactive strokes, upcoming arcs (≥ 3:1)
      frame / frame-on = a window's border at rest / when Jarvis means it */
   --line-dim: #8a7d68; --frame: #d6c9b1; --frame-on: #8a7d68;
+  --photo-ground: #ffffff;   /* behind a product photo: most are cut out on white */
+  --tile-ground: #00000008;
   --rule: #e6dcc9;   /* quiet dividers between rows inside a window (decoration, not a boundary) */
   /* states: orb · cyan = Jarvis (what he means, links) · cyan-hi = done · warn = needs you · crit · ok = health */
   --orb: #b4512a; --cyan: #8c3a1b; --cyan-hi: #2f6a4a;
@@ -139,7 +142,8 @@
   --orb-ring: #1670e8; --orb-glow: rgba(22, 112, 232, 0.20); --orb-halo: #2a8fd8; --orb-muted: #7fa3bc;
   /* HUD v3 (§14): the rings are near-white lines; the deep blue only fills the energy ring while he or Jarvis speaks */
   --orb-line: #dbe6f0; --orb-line-dim: #dbe6f099;  /* v0.6.1: the rings a softer off-white */
-  --orb-light: #3a86e8;  /* v0.6.2: the light behind the core: a clear blue that stays blue as it fades (softer than the orb blue) */
+  --orb-light: #1e7aff;  /* v0.45.0 (his yes of 12 Dec, from the example page): an electric blue, as measured on Huw's ring; was the muted #3a86e8 of v0.6.2 */
+  --orb-beam: #1a76ff; --orb-beam-mid: #4fc3ff; --orb-beam-hot: #eafaff;  /* v0.45.0: the band while he or Jarvis speaks, and the white-hot line on its inner edge */
   /* the energy ring's glow (Huw): a lighter line on the band's outer edge, a shade toward its inner edge */
   --orb-edge: #2f8fe0; --orb-deep: #124f98; --orb-band: #1467d8;  /* the band is one step under the orb blue (the ring is the brightest thing on screen, not a haze) */
   /* HUD v3 glass windows: see-through dark fill, a bright thin edge, ghost edges stacked behind for depth */
@@ -161,6 +165,7 @@
   --kicker-case: none; --display-case: none;
   --bg-0: #0a0e14; --bg-1: #0e141c; --bg-2: #121a24; --grid: #ffffff09; --panel: #0e141cf2;
   --line-dim: #9aa7b4a6; --frame: #9aa7b499; --frame-on: #b9d3e6;
+  --photo-ground: #eef2f6; --tile-ground: #ffffff08;
   --rule: #ffffff1a;
   --orb: #1670e8; --cyan: #8fb3cf; --cyan-hi: #b9d3e6;
   --text-2: #a9b4bf; --text-3: #8e9aa7;
@@ -173,4 +178,16 @@
 
   /* square windows, near-square controls; tabs and buttons stay pills */
   --r-control: 6px; --r-card: 8px; --r-sheet: 10px;  /* v0.6.3: softly rounded everywhere (his pick) */
+}
+
+/* v0.49.0: the orb's colour, his choice in Controls › Look (Night only; Daylight keeps its clay). Alerts keep amber and red. */
+:root[data-theme="night"][data-accent="cyan"] {
+  --orb: #19b8d8; --orb-ring: #19b8d8; --orb-glow: rgba(25, 184, 216, 0.20); --orb-halo: #4fd3ee;
+  --orb-light: #20bfe2; --orb-beam: #16b0d8; --orb-beam-mid: #86ecff; --orb-beam-hot: #f0fdff;
+  --orb-edge: #46cbe6; --orb-deep: #0f6f86; --orb-band: #14a2c4;
+}
+:root[data-theme="night"][data-accent="rose"] {
+  --orb: #de44a3; --orb-ring: #de44a3; --orb-glow: rgba(222, 68, 163, 0.20); --orb-halo: #ef7cc0;
+  --orb-light: #ea4dab; --orb-beam: #e43ea2; --orb-beam-mid: #ff9bd6; --orb-beam-hot: #fff0fa;
+  --orb-edge: #ec6eb8; --orb-deep: #862263; --orb-band: #cb3893;
 }

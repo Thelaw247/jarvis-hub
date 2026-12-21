@@ -3,17 +3,431 @@
 All notable changes to Jarvis. Each release is compiled from the fragments in `changes/` by the
 `jarvis-release` skill. Versions follow `0.MINOR.PATCH` until the hub goes live (see docs/hub-build-plan.md §11).
 
-## 0.27.5 - Talks to you (2026-12-01)
-### Changed
-- **The hub speaks to whoever is using it.** The demo's made-up student is called Alex, so its greetings no longer use a real name, and the trust chart reads "Knows you". The README, package and service descriptions are written for anyone, and the README's demo commands include `--demo`.
-
-## 0.27.4 - Ready to download (2026-12-01)
+## 0.63.0 - Comes when called (2026-12-21)
 ### Added
-- **A demo shortcut.** The installer adds **Jarvis Hub (demo)** to the Start menu and offers "Try the demo now" at the end, so anyone can try every screen with a made-up school day and no keys.
-- **Setup docs in the README:** which API keys Jarvis needs and which permissions to turn on for each, and the Windows permissions (microphone, power, Tailscale, Chrome).
+- Jarvis answers his name. Say just "Jarvis" and you hear "Sir?", "Yes?" or "I'm here." at once, from his saved voice. Before, you got silence and he went back to sleep after 8 seconds.
+- A warm hub. The background listener now starts the hub hidden in the background, so saying his name just brings the window up, already listening. On 21 Dec a cold start took 13 seconds. If you close the hub it's kept warm again after two minutes. Switching background listening off from the taskbar icon stops a hidden hub too. `JARVIS_HUB_WARM=0` turns this off.
+- Double-clicking Jarvis Hub while one is already running brings that one forward instead of starting a second one that fights it for the voice.
+
+- The version is always in the hub's bottom-right corner ("v0.63.0"). If Jarvis core is on a different version than the hub, it shows both ("v0.63.0 · core 0.53.0"), so a laptop that isn't up to date is easy to spot.
+- The public showcase (Thelaw247/jarvis-hub) follows each release: the code is copied, your personal details are scrubbed out (residence, friends' names, rooms, map points, laptop names), the copy is checked, and only then pushed. The public repo then builds its own installer. Needs one key, the PUBLIC_REPO_TOKEN secret.
+
 ### Fixed
-- **The checks went red on every push.** The tests for Jarvis's tools need packages the check never installed; it installs them now.
-- **The installer build stopped before making the installer.** Its self-test opened the app in live mode and looked for the demo day; it opens the demo now, and tests for parts that aren't in the installer no longer block it.
+- A laptop without the GitHub key now says so instead of quietly never updating. Laptop A sat on 0.53.0 through eight releases with nothing anywhere saying why. The update check is written down every time, the log says "no key" once a day, and Jarvis's health shows updates as amber.
+- Searches no longer fail the moment you sign in. If the sign-in window is still open, a search waits for you to close it, instead of failing while Jarvis says it's running.
+- Shops like McMaster-Carr no longer hit a "please log in" wall. They were turning away Jarvis's invisible browser, so searches now run in a real Chrome window parked off the screen, closed again when the search is done. If a site still blocks him, he says the site blocked him, not that you need to sign in, and offers to open the page in your own browser.
+- A parts list is one search, not one search per part, and Jarvis no longer claims your open Chrome tab is open in his browser.
+- Hub windows no longer pile on top of each other. When the board is full, the oldest window goes to the Rail instead of sitting half under another.
+- The "what's on now" card makes way while Jarvis has windows up, and comes back when the board is clear.
+- No more "Mm." before nearly every answer. A filler is only played after a real wait (2.5 s), and it's "One moment."
+
+## 0.62.0 - Hears you over himself (2026-12-21)
+### Added
+- `Echo check.bat`: 30 seconds on your real speaker, mic and room. It says how late Jarvis's voice reaches the mic (a Bluetooth speaker is late), how much of it the echo canceller removes, and whether you are heard over him. Numbers only, saved to your JarvisHub reports folder.
+- Jarvis Ears (`tools/ears.py`): break-it tests for his hearing, like the Bar's level 7. Part 1 is what he does with words said over him (38 cases, your logged moments of 19 and 20 Dec among them). Part 2 runs the real echo canceller, voice detector and speech model on a made-up room with synthetic voices, on GitHub.
+### Changed
+- You can talk over Jarvis and be heard. "Stop", "wait", "hold on" or his name stop him at once; a real sentence stops him once its first words are heard (1.2 to 1.6 seconds in the tests, by which time he is already turned down) and is answered instead of being thrown away. "Mm-hmm", "okay", a cough, a laugh and his own voice coming back through the speakers don't stop him. This replaces the November rule ("a few words over him are ignored"); it is one switch if you want that back.
+- "Wait" or his name said over him gets silence, not another reply.
+- Jarvis turns himself down the moment a voice starts over him, without waiting to be sure it is you (about a tenth to a quarter of a second, and lower than before). The echo canceller mangles your voice while his is loud in the room; with him quiet your words get through, and whether he stops is decided from those words. If it was only a noise he comes straight back up. `JARVIS_QUICK_DUCK=0` turns this off.
+### Fixed
+- Saying "stop" over Jarvis did nothing: he recognised the command and carried on talking. A quick command over him ("what time is it") lost its answer the same way.
+- The mic boost turned itself all the way up while Jarvis was talking, so what was left of his own voice reached him about as loud as yours, and your first words over him arrived eight times too loud. It now holds still while his voice is playing.
+- Answering before he has finished asking ("the older one") is taken as your answer.
+- Conversation check.bat stopped with an error whenever the speech model was still working when the recording ended.
+- The hub's browser tests failed on weekday mornings and on weekends: a test left the demo on the real clock, where the story has no question for your yes during class hours. They now play the demo's fixture day at any hour.
+
+## 0.61.2 - Looks inside, without waiting (2026-12-21)
+### Fixed
+- Memory could freeze while closing if something asked it a question at that moment, which could hang Jarvis on exit; running reads now finish first and late ones are dropped.
+- Pulling up a piece of work never waits on the search for a newer copy: it is skipped while the file index is still being read after a start, and given up after a second and a half.
+
+## 0.61.1 - Looks inside, tidied (2026-12-21)
+### Fixed
+- The Jarvis Bar's level 7 finishes on Windows: it closes its made-up memory before deleting it, so the report is saved.
+
+## 0.61.0 - Looks inside (2026-12-21)
+### Added
+- Jarvis can search inside your files, not just their names: "what size are my snowboard boots" or "how much did I say the bridge would cost" now finds the line in your notes, Word documents or slides and answers from it. Files kept online only by OneDrive are never downloaded for this, and files named like passwords, keys or secrets are never read.
+- What you've told him rides in every conversation, each line with the day you said it, promises and decisions first, so "do I owe anyone anything" finds "promised Riley" and "philosophy" finds PHIL 120.
+- The Jarvis Bar's level 7, "Breaking point": 24 cases built to find where he fails, on his real tools against a made-up life (a 120-file folder maze and three and a half months of dated memories), with every miss put in one kind.
+### Fixed
+- File search counts the folder a file is in ("the chem worksheet" finds "Worksheet 7 - Titration" in CHEM 142), and offers the closest names when nothing has every word, without opening a guess.
+- "Pull up assignment 5" opens the questions and your newest copy, not the draft by the alphabet; a newer copy elsewhere (the lab report you worked on last night in Downloads) is named.
+- He reads what he remembers as your story: newer beats older, a kept promise is closed, two people with one name get a question, a rule you set is kept, and something you never told him isn't made up.
+
+## 0.60.0 - Remembers what you tell him (2026-12-20)
+### Fixed
+- "Remember my lab partner is Sam" is now actually kept. Jarvis often said "Noted." and saved nothing (four of seven memory tests on 20 Dec), or asked whether to remember what you had just told him to. When you ask outright ("remember...", "from now on...", "always..."), your words are saved even if he only says "Noted", as a plain line like "His lab partner is Sam".
+- What he remembers now changes his answer: told you dropped the philosophy elective, he no longer offers to help you study for its quiz.
+- Your files change only on your yes: he had moved old drafts into a "to delete" folder without asking. Deleting and buying are yours; he offers the safe step instead.
+- An email in your name is written and shown, and sent only on your yes to that draft.
+- "Remind me at nine" goes to your calendar like other bookings; he no longer says he has no way to remind you.
+- When you say you've finished a piece of work, he says where it goes and by when ("It goes on Crowdmark by midnight").
+- "Open spot if I" opens Spotify; plans aren't announced aloud ("Two things in one go: ...").
+### Added
+- The Jarvis Bar's level 6, "Like Duet": 29 harder cases on when to act or ask, what matters, longer jobs, being talked over, misheard speech, and memory across days (taught in one session, asked days later in a fresh one, on the real memory store).
+
+## 0.59.0 - Says it once (2026-12-20)
+### Fixed
+- When Jarvis catches a slip mid-sentence ("due Thursday at 11:59 tonight... sorry, Thursday the seventeenth"), you now hear it once, corrected. On 20 Dec this happened three runs in three for one deadline.
+- No thinking aloud before he acts: lines like "I'll look up the due date first" or "Remember is a direct request, so I save it now" are no longer said.
+- "Tonight" is only used for today, and a list you ask for comes as names and days, without percentages you didn't ask for.
+- "What should I work on tonight" gets a recommendation in words; nothing opens until you say so.
+- He follows your rules without quoting them back ("Per my rules I won't comment on your sleep" is gone), and an all-nighter gets an answer about what's due.
+### Added
+- The Jarvis Bar times Claude's first word deep in a long conversation (twelve exchanges, then six quick lines). It is as quick as a short one, about half a second, because 97% of what Claude reads is already cached.
+
+## 0.58.0 - Sees it through (2026-12-20)
+### Added
+- Requests with several steps are finished in one go. "What's due this week, and start a study plan for whatever's worth the most" now looks up the list, starts the plan for the heaviest thing and tells you both, instead of stopping halfway to ask "Shall I start the plan?". Steps that don't depend on each other run together, so each one doesn't cost an extra second.
+- Harder Jarvis Bar cases: four judgment calls (which to do first, skipping a lecture with an attendance quiz, whether there's time before dinner, which lab section fits your week) and four requests with several steps, followed to the end and timed by rounds.
+### Changed
+- No running commentary between steps: Jarvis says a short first line at most, then the result. Anything that sounds like him thinking aloud is never said.
+- "Should I" and "do I have time" questions get a pick and the one fact that decides it, with the times worked out, never the choice handed back as a question.
+- A reminder goes straight to you as a proposal, without reading your calendar first.
+- "Remember my lab partner is Sam" in the middle of another request is saved straight away.
+
+## 0.57.0 - Thinks ahead (2026-12-20)
+### Added
+- Hard turns go to Jarvis's slower half first. When you say "it" about something from a few turns back ("make me a study plan for it"), or ask for a plan, you hear "One moment" and he answers with the stronger model's read of what you meant (about 3 s). On 20 Dec the quick model got "it" wrong one run in three; with this it was right every run.
+- Harder Jarvis Bar cases: "it" with two things to choose from, "it" four turns back, and two more goodbyes. The Bar's report now says how long hard turns waited.
+### Changed
+- A reply that comes without a delivery direction is no longer read flat by the expressive voice: it gets a warm one, or a concerned one for bad news.
+- Send-offs are a few words ("Enjoy the gym, sir."), with no promises about the evening, and good news gets the reaction and one short line.
+
+## 0.56.0 - Hears what you mean (2026-12-20)
+### Fixed
+- Garbled course names now find the right work: "open the stat ix assignment" opens your statics assignment. Jarvis respells a word that sounds like one of your course titles before he searches.
+- "It" from a few turns back: a study plan "for it" is for the quiz you mentioned earlier, not a general search.
+- He hears sarcasm: "wow, great job" after he got something wrong gets a dry one-liner, not a thank-you.
+- When you are just chatting he reacts first ("Ah, splendid."), and he no longer ends an aside with "What would you like me to do?"
+### Added
+- Harder Jarvis Bar cases: a newer fact beats the calendar, "this" means what's on your screen, a gym plan weighed against your study block, a jab after a mistake, a fresh start after you cut in.
+- On GitHub, the Bar's speed level now times Claude's own part of each answer: about 0.4 s to the first word.
+
+## 0.55.0 - Knows what you meant (2026-12-20)
+### Fixed
+- Jarvis's own tests were checking a Jarvis without his window tool, so asking him to move windows to the monitor could never pass. The tests now see every tool he has, and all of your window cases pass.
+- When speech-to-text garbles an app's name ("order cad"), he now opens the app it sounds like (AutoCAD) instead of looking for the words as heard, and says which one he took.
+- Asked for a reminder, he works out the exact day ("the night before" a Thursday deadline is Wednesday evening) and puts it to you as a ready proposal, instead of saying he can't.
+- Asked to find or research something, he starts on it instead of asking whether to.
+- A late night or an all-nighter is your call: he answers the plan, never how much you'll sleep.
+### Added
+- The Jarvis Bar runs on GitHub with the repository's own Claude key (Actions, Jarvis Bar, Run workflow). Levels 1 to 4 now pass every case three runs out of three, twice over. Level 5, speed, still runs on your laptop.
+
+## 0.54.0 - A butler with more life (2026-12-20)
+### Added
+- The Jarvis Bar: one check of how smart, alive and quick Jarvis is, in five levels that get harder (built right, your real failures, intuition, company, speed). Double-click `Jarvis Bar.bat` in the JarvisHub folder: each case runs three times and counts only when right every time. Nothing is opened or changed, it costs a few cents, and the result goes to `logs\jarvis-bar.txt`, with one line per run kept so rounds can be compared.
+- The butler with more life (your pick, 20 Dec): every reply now carries one delivery direction (dry, warm, amused, concerned, brisk or quietly) that the expressive voice performs. You never see or hear the direction itself: it is kept out of the captions, the conversation and memory, and the plain voice leaves it out.
+- He reacts first when you tell him something ("Splendid.", "Oh dear."), and the example lines in his instructions now show the life you asked for.
+### Changed
+- His first answer after a pause should start sooner: the moment you say the wake word, Claude is handed his instructions and tools to read in advance (free when it was already done in the last four and a half minutes; otherwise a fraction of a cent).
+
+## 0.53.0 - Thinks before he asks (2026-12-19)
+### Added
+- Before Jarvis asks you to repeat, spell or explain yourself, or tells you he doesn't know or can't, he now stops and asks his slower half (Opus 5.5) what you most likely meant and what to do. You hear "One moment, sir", then the answer. On 19 Dec he asked you to spell "Pipefort" twice; the slower half had worked out it was PyTorch from the same two sentences, 25 seconds too late.
+- The slower half is told that speech-to-text garbles names, and to look for the real thing that sounds like the odd word and fits what you are doing.
+- The scorecard counts how often he stopped to think, and how often that produced an answer.
+- A new golden scene: a garbled name with a hint must lead to an action, not a question.
+### Changed
+- The second mind now starts thinking three seconds after each exchange instead of twenty, so its notes are ready for your next sentence in a quick back-and-forth.
+- Easy turns are as fast as before. Only the turns where he would have asked you to repeat yourself take longer, by the few seconds the slower half needs. If it has nothing better, or does not answer in 12 seconds, he says what he was going to say.
+- Limits: at most 80 of these mid-turn questions a day, and 120 after-turn passes (about 2 cents each on Opus 5.5).
+
+## 0.52.1 - A second mind, tidied (2026-12-15)
+### Fixed
+- A voice service started without a second mind no longer trips over the missing notes (found by the test suite before v0.52.0 reached the laptop).
+
+## 0.52.0 - A second mind (2026-12-15)
+### Added
+- Jarvis now has a slower, stronger half. After each thing you say, Opus 5.5 thinks over the last few exchanges, your day and your screens, and leaves the fast voice four short notes: what you are doing, what you will likely want next (with the details already worked out), what the voice just got wrong, and one thing worth offering. The voice reads them before its next reply.
+- It never speaks, never uses a tool and never saves anything. The notes fade after twenty minutes and are kept in memory only, not on disk and not in the log.
+- It runs only right after you have spoken, never while Jarvis is asleep, and not at all in an off-the-record conversation.
+### Changed
+- Your reply never waits for it: the voice answers as fast as before, and the notes arrive for the turn after.
+- It is limited to one pass at a time, twenty seconds apart, sixty a day (about 3 to 4 cents a pass on Opus 5.5). The hub setting `second_mind` can be opus, sonnet or off.
+
+## 0.51.0 - Reads the room (2026-12-15)
+### Added
+- Jarvis is told about your screens on every turn: what is open on each, which one you are working on, and which one is free. He was never told this before, which is why he said he could not move windows to the monitor.
+- A new screen choice, "the free one": things he opens or arranges for you go on the screen you are not working on, not over your work, unless you name a screen.
+- What you teach him now reaches the Jarvis you talk to. Lessons were being saved where only the job gear read them, so a correction could never change a conversation.
+- A scorecard from the review recording (numbers only): how often he asks back, asks leave for something free, says "can't", how often you had to push back, what the learning pass noticed, and how fast his first word is.
+- "Golden check.bat": puts both brains through scenes taken from real failures (two apps for one job, "put them on the monitor", "find me a summer job"), three times each. A scene only counts when he gets it right every time. No tool runs and it costs a few cents.
+### Changed
+- Act, don't ask is now the first rule he reads, not line 60: opening, showing, finding and arranging just happen, and he says what he did. He asks only before something that writes, sends, deletes or costs money.
+- When part of a request is beyond him, he does the rest first and names the missing part, instead of asking whether to start.
+- A question now carries his recommendation ("Shall I keep it in Documents, in a folder named for the project?").
+- For a job that depends on who you are ("find me a summer job"), he puts what he knows about you into the work instead of asking or searching blind.
+- New lessons are saved as the general rule ("two apps asked for together go side by side on the free screen"), not the one case.
+### Fixed
+- "Shall I move them now?" after you had just told him to arrange the windows. Your asking is the yes.
+- An app with a start-up screen (Fusion) was not recognised as one he had opened himself, so he asked before moving it.
+- He greeted you with "seven items are waiting in Unsorted" and could not say what they were. That count is his own filing and is no longer read out.
+
+## 0.50.2 - The icon stays (2026-12-15)
+### Fixed
+- Jarvis's icon could be missing from the taskbar's hidden icons after a restart, while he was in fact listening. Right after sign-in Windows can turn the icon away, and nothing looked at the answer. He now checks every few seconds that the icon is really there and puts it back when it is not (also after Explorer restarts).
+### Changed
+- The listener's log now says whether the icon is really showing ("icon shown=yes"), not only that he tried.
+
+## 0.50.1 - Quicker to answer, standby sphere back (2026-12-14)
+### Fixed
+- The standby orb looked like a flat blue ring around a dark hole. The soft haze made for the awake orb was showing through the standby sphere. Standby is the sphere, its rim and its particles again.
+- The amber "waiting for your yes" and red problem orbs were heavy solid rings. Their haze is lighter now, so the ring stays the bright part.
+- After "hey Jarvis" it took about 6 seconds before he could hear you: the hub spent 4 seconds getting itself up before it even started the voice. The voice now starts first, side by side with the hub.
+- Waking him by voice goes straight to the orb, with no start-up lines. When you open the hub yourself, the start-up lines take under a second (was about 1.8 seconds).
+- Assessments with the same title in one course (several lab reports, say) overwrote each other on the Life Map. Each keeps its own record now.
+- A price "marked down from $220" no longer counts in the review as Jarvis claiming he marked work done.
+- A sentence the speech model cuts off mid-word ("...in Saskatoon for a-") is now treated as unfinished, so Jarvis waits for the rest instead of answering it.
+### Changed
+- The voice log now notes how long each step of opening takes (times only), so a slow start shows where the time went.
+
+## 0.50.0 - Updates itself, knows your courses (2026-12-13)
+### Added
+- Jarvis updates and restarts by himself. When new code lands in his folder, the core, the hub (with its voice), the background listener and the helper that keeps him running each start again on it at a quiet moment: not mid-sentence, not while a research runs. No more running "Run Jarvis on this laptop" after an update.
+- New code can reach the laptop by itself too. Save a read-only GitHub token on the Keys page ("GitHub (code updates)") and the laptop checks every two minutes whether a newer version has been pushed, and fetches it. It only ever takes a higher version from your own repository, never deletes a file, and never installs packages.
+- Your courses are on the Life Map with real information: each class, lab and tutorial with its times, room and instructor (from PAWS), and every assessment with its weight and due date, the exams, the weekly topics and the recurring patterns (from your syllabi). Each line shows its source. They are refreshed once a day, and a moved due date replaces the old one.
+### Fixed
+- Jarvis had not switched to v0.49.0 by himself: the helper that started him was an older one that did not tell him he would be started again. He now also checks whether a helper is alive.
+
+## 0.49.0 - A wall, a log and a desk (2026-12-13)
+### Added
+- Research results as a wall of tiles: the headline number, photos, small bar charts and short cards, beside the written answer.
+- A live log for a second screen: one line for each thing Jarvis hears, thinks, does and says, as it happens. Controls › Screens › Second screen, or open the hub at #/log.
+- A desk display for a small second screen: the orb, the time, his word, ALERT or YES? in big letters when something needs you, and the work in progress. Controls › Screens › Second screen, or #/desk.
+- "How do I get to ...": Jarvis shows the way between two places in a window, with the distance, the time and the line of the route, and a button for the full map in your browser. By car, bike or on foot.
+- A start-up sequence when the hub opens: a second and a half of real status lines, then the orb. Switch in Controls › Look.
+- Orb colour: blue, cyan or rose, in Controls › Look. Alerts keep their own amber and red.
+### Fixed
+- A research window that grew as it worked could end up lying over the window under it. The board now notices when a window changes size and makes room, and a working task keeps one height from the start.
+- With nothing next and nothing flagged, the "Nothing booked. The rest of the day is yours." window is no longer shown at all.
+### Privacy
+- For a route, the two place names go to OpenStreetMap's public search and routing servers. Nothing else of yours does, and the window loads no map pictures.
+
+## 0.48.1 - Keeps the whole answer (2026-12-13)
+### Fixed
+- When a research finishes, Jarvis now keeps the whole answer, links included, not just the line he says. "Which one is better?" and "pull them up" work from it, and he no longer says a finished research is still running.
+- A research result that came in while you were busy (or the voice was off) is still known to him afterwards.
+- When Jarvis notices something worth remembering (like "my headphones" meaning your Soundcore Q30), he keeps it until a moment where he actually asks you, instead of dropping it if the very next thing you say is "that's all". Nothing had been saved to his memory since 29 Nov because of this.
+- When you trail off and then carry on ("Which... snowboard is better?"), Jarvis now waits until the rest of your words are in and answers the whole question once, instead of answering the half and then the rest separately.
+- A research whose helper crashes at the start no longer makes every later research freeze Jarvis for several seconds.
+- When a new version of Jarvis lands on your laptop, he now switches to it by himself at a quiet moment (not mid-sentence, not while a research runs), instead of carrying on with the old version until you restart him.
+- Only one copy of the background helper that keeps Jarvis running can run at a time. Running the setup files again used to start another one each time.
+- The review's "said it was done when it wasn't" count no longer flags pages Jarvis really did put on screen, or a list of your paired devices. On 13 Dec all four flags were false alarms.
+- When something fails, the log now keeps its error number (never its text), so crashes like the one on 13 Dec can be traced.
+- Jarvis's console log now rolls over at 10 MB instead of growing forever.
+
+## 0.48.0 - Closer light, fewer sirs (2026-12-13)
+### Changed
+- The orb's light was redrawn from frames of Huw's reel, measured at standby and while active. At rest: a soft haze that starts at the white ring and fades slowly, with no dark gap and no flat blue ring. While you or Jarvis speak: a thin white-hot line just off the ring with cyan around it and deep blue fading outward, like a neon tube.
+- Jarvis says "sir" about one reply in three, never twice in one reply and not in the reply right after one that had it. In the recordings of 10 to 13 December he said it in 44 of 46 replies.
+### Fixed
+- After starting a research or a task Jarvis no longer says "On it" when he has already told you he is starting ("Running it again now." used to be followed by "On it, sir.").
+- The orb is back inside its drawing budget (it had grown past it in 0.45.0).
+
+## 0.47.0 - Sees what he found (2026-12-13)
+### Added
+- A finished research now shows small photos of the things it found (the boards, the laptops, the shops), each with its name, in the same window as the answer. They appear a few seconds after the answer.
+- Comparisons arrive as a real table in the window.
+### Changed
+- The first thing Jarvis says after a research is the answer itself, never a remark about his own work. For things you might buy he looks for shops that sell in Canada and gives prices in Canadian dollars.
+- The window no longer shows a line that only says "Finished" above the answer.
+### Fixed
+- The first "hey Jarvis" after starting was slow (8 to 12 s) because his hearing and voice were only loaded then. They now load as soon as Jarvis starts, and keep trying until they are in.
+- Starting a research held Jarvis still for 5 to 8 s, so "On it, sir" came late. The research now runs beside him.
+- A research that fell over at the start now starts again once by itself.
+### Privacy
+- To get a photo, this laptop asks the shop's page for it, as if you had opened the link. Only https, only public sites, at most six per research, and each photo is saved again as a small copy on this laptop before it is shown.
+
+## 0.46.0 - Shows his work (2026-12-12)
+### Added
+- When Jarvis researches or works on something in the background, a window opens straight away and shows what he is doing: each search and each site he reads, as it happens, with a small mark on the current step.
+- When he is done, what he found appears in that same window as readable text, with the sites he read listed under it.
+### Fixed
+- The task window could freeze on an old step when another window opened.
+- Starting a research no longer holds Jarvis still for several seconds the first time.
+
+## 0.45.0 - Lights up (2026-12-12)
+### Changed
+- The orb's light is the one from the example page. At rest: a soft ring of blue light just off the core. When you speak or Jarvis speaks: a thick, bright blue band with a white-hot inner edge that flares up fast and relaxes slowly. One short flash when he opens something. The rings, ticks and motion are the same.
+
+## 0.44.0 - Knows your voice (2026-12-12)
+### Added
+- "Teach Jarvis your wake word.bat": say "hey Jarvis" 50 times in five short rounds (normal, quiet, loud, further away, offhand), "Jarvis" ten times, then let a video play for 30 seconds. About four minutes. After that, "hey Jarvis" only wakes him when it is in your voice. It tells you how well it tested, and only switches itself on if it would still let you through at least nine times in ten. The recordings stay on this laptop.
+- To go back to how it was: run the same file with --off.
+
+## 0.43.0 - Waits for you (2026-12-10)
+### Changed
+- When you start a sentence and pause ("Uh, could you check..."), Jarvis now waits for the rest instead of answering the half he heard. If you carry on, he answers the whole thing as one question. Ordinary sentences are answered as fast as before.
+- If a thought really does break off, he asks you to finish instead of guessing.
+
+## 0.42.1 - Stays paired (2026-12-10)
+### Fixed
+- Running "Run Jarvis on this laptop.bat" could leave the hub saying Jarvis is offline, because it made a new pairing each time while the background listener still used the old one. It now keeps the pairing, and the hub the listener opens always uses the current one.
+
+## 0.42.0 - Light that carries (2026-12-08)
+### Changed
+- The orb's glow is no longer a tight spot around the core. It spreads out as a wide, soft wash of light, closer to how Huw's ring lights the screen around it. Nothing else about the orb changed: same colour, same rings, same motion.
+
+## 0.41.3 - Quieter corners (2026-12-07)
+### Changed
+- With the mouse on a hub window, pin and close no longer pop up in a dark box over the corner. They are two small marks on the window itself, and the resize grip stays faint until you point at it.
+
+## 0.41.2 - Comes back after a restart (2026-12-07)
+### Fixed
+- After a restart the background listener and its taskbar icon could be missing with nothing to say why. It now records every start and every reason for stopping, no longer mistakes a blocked port for "already running", and "Run Jarvis on this laptop.bat" brings it back too.
+
+## 0.41.1 - Records while he is on (2026-12-06)
+### Changed
+- Review recording can now run for a number of hours of Jarvis actually being open, not hours on the clock. It records only while Jarvis is open, and keeps its place when you close him or restart the computer.
+
+## 0.41.0 - Says what he did (2026-12-06)
+### Changed
+- Jarvis says less. One request gets one short reply: no "Right away" before he knows how it went, no step-by-step account, and a deadline only when you ask or it is within a day.
+- He only says something is open, arranged or marked when it really is, and no longer says he will do something "once it appears".
+### Fixed
+- Marking several pieces of work done at once: four of six used to fail. All of them now land, at once.
+- Freezes of up to 13 seconds while he read your class folders.
+- Opening an app could sit silent for 5 to 20 seconds. He now keeps the list of your apps ready.
+- "Where is ..." answers in a fraction of a second instead of one to two seconds.
+- His log no longer fills with other programs' empty lines, and every turn's timing is dated.
+
+## 0.40.1 - Speaks sooner (2026-11-29)
+### Fixed
+- When Jarvis says something before doing a job ("Right away, sir."), you now hear it while he works, not after. In the recorded case that line came 3 seconds late.
+- He no longer waits an extra second and a half after you finish a sentence just because the last words arrived late.
+- When he opens an app to put it beside something, he waits for its window and arranges it himself. You no longer have to tell him it has opened.
+
+## 0.40.0 - Out of your way (2026-11-29)
+### Added
+- With a monitor plugged in, the hub opens on whichever screen you are not working on (the one your mouse pointer isn't on).
+- The background listener has an icon among the taskbar's hidden icons (the up arrow by the clock). Click it to switch background listening off or on; right-click to open Jarvis or quit the listener. Run "Listen for Jarvis.bat" once to get it.
+
+## 0.39.0 - Knows where everything is (2026-11-29)
+### Added
+- Jarvis keeps an index of every file in your Class Content, Desktop, Documents and Downloads, updated the moment a file is saved, moved, renamed or deleted. Ask "where is my resume" or "pull up PPS 8" and he answers from it at once, and checks it before he ever mentions Canvas.
+- The life map has a Computer branch with a branch for each of those folders: how many files, what changed last, and the newest files.
+### Fixed
+- Notes on life map branches now show in the hub.
+
+## 0.38.1 - Knows where things are (2026-11-29)
+### Fixed
+- Finding a piece of work by name ("pull up PPS 8") no longer reads through your folders each time. Jarvis keeps the names in your Class Content in memory, refreshed every ten minutes, so the search itself is instant.
+
+## 0.38.0 - Lets you go (2026-11-29)
+### Added
+- Jarvis knows when a conversation is over. Say "that's all" or "goodnight" and he answers with one line and stops listening at once. A "thanks" or "perfect" gets silence, and he stops a few seconds later.
+- "Listen for Jarvis.bat": a small background listener, so "hey Jarvis" works while the hub is closed. Saying it opens the hub, which chimes when he is ready. "Stop listening for Jarvis.bat" turns it off.
+### Fixed
+- After "hey Jarvis" he never stopped listening. He now stops about 8 seconds after his last reply (20 if he asked you something), and noise in the room no longer keeps him awake.
+- Asking for a practice set by name opened a lecture from another course. He now opens the file he just offered, and finds a set when you add a word or two to its number.
+- Looking in a course now searches the whole course, and he checks Downloads before he mentions Canvas.
+- He is told how your short codes get misheard ("practice problems at 8:00" is PPS 8).
+
+## 0.37.1 - Looks quicker (2026-11-29)
+### Fixed
+- Looking through folders no longer reads folders it doesn't need, and finding the folder you mean has its own time limit, so a look answers within seconds even when you don't name the course.
+
+## 0.37.0 - Maps your life (2026-11-29)
+### Added
+- **The life map shows more than school.** Projects, routine, people and whatever else you add appear as branches beside School, each with a line about it and a few notes. Ask Jarvis to add, rename, move or drop something ("add wrestling under Health on my life map") and the hub redraws at once. Nothing is deleted: a dropped branch is put away and can come back.
+### Fixed
+- **Looking through folders was too slow and got cut off.** On your laptop a look took 20 seconds and was stopped, and opening work took 5 to 6 seconds. Folder reading is now done in one pass and remembered for a short while, and a slow folder is reported as far as it got instead of failing.
+
+## 0.36.3 - Pace round (2026-11-29)
+### Changed
+- **Voice audition - pace.bat now plays four steps of pace,** all with the steadier voice you chose: as chosen, a touch brisk, brisk, and brisk and matter-of-fact (the one you found a touch too quick). The report shows how many seconds each takes to read the same lines.
+- The speed setting is gone: this voice model doesn't have one. Pace now comes from a short direction placed in front of what Jarvis says, which is never spoken. None is applied until you pick.
+
+## 0.36.2 - Take F (2026-11-29)
+### Changed
+- **The expressive voice uses take F,** your pick at the second audition: the steadier read. Note that F was not measurably quicker than the voice before it (20.4 s against 20.6 s for the same five lines): the speed setting had no effect on this voice model. Only the "brisk" direction (take G) changed the pace, to 17.9 s.
+
+## 0.36.1 - Knows your skills (2026-11-29)
+### Added
+- **Your study skills, as Jarvis's reference pages.** The thinking gear is shown the list of your 14 study skills (class-content, week-planner, homework-finder and the rest) and reads the one that fits before it works. class-content is its map of your Class Content folder. Anything a skill says to change (calendar, files, Canvas) still comes back to you as a proposal.
+
+## 0.36.0 - Thinks it through (2026-11-29)
+### Added
+- **A thinking gear, on Opus 5.5.** Anything with several steps, anything that makes files, and anything Jarvis would otherwise guess at is handed to a slower, stronger brain. It reads what Jarvis has learned about your world, looks through the folders, reads the instructions (the assignment, the rubric), writes a plan, does the work, then checks it against the instructions. Jarvis says one line and reports back when it is done.
+- **One yes for the whole job.** New files are prepared and held aside, never put straight into your folders. Jarvis tells you what is ready and asks once; on your yes they all go in together. Nothing is overwritten, and "undo that" takes the last one back.
+- **Nothing made twice.** A file is checked against your folder the moment it is planned: if it exists, or a twin with another ending does, the job is told and uses what is there.
+- **He learns how you want things done.** When you correct how he did something or where something goes, he notes it for that area and reads it before the next job. A map of your Class Content folder is rebuilt before every job.
+### Fixed
+- One more instruction that told Jarvis to open a sign-in page without asking.
+
+## 0.35.0 - Looks first (2026-11-29)
+### Added
+- **Jarvis can look inside your folders.** A new read-only ability shows him what is really in a folder (Class Content, Desktop, Documents, Downloads): files and subfolders three levels down, with sizes and dates, and the names inside zips. Before this he could open a thing by name or create a thing, but couldn't see what was there.
+### Changed
+- **Look before acting.** When you ask him to check, set up, organise or make something, he now looks in the folder, reads the instructions that live there (the assignment or rubric), tells you in a line or two what is there and what he'll do, and only then does it. He doesn't create a file or organiser before checking for one that already exists, and he goes to Canvas only when the thing isn't in your folders.
+
+## 0.34.0 - Knows what's open (2026-11-29)
+### Changed
+- **Jarvis knows what is on your screen and what he opened.** Each turn he is shown your open windows (front first) and which ones he opened this session. Asking for something he already opened brings it to the front instead of opening it twice. Window titles are read only while you talk to him at that laptop, and are never saved or logged.
+- **Arranging without the questions.** He arranges windows straight away when they are ones he opened for you, or when you haven't touched the keyboard or mouse for 15 seconds. Only if you are typing does he ask, once.
+- **Talking over him is a fresh start.** He stops, drops the earlier request and answers only what you say now. (Carrying on while he is still thinking is still treated as one thought.)
+- **Canvas never opens unasked.** When Canvas needs a sign-in he tells you and asks before opening the window.
+### Added
+- **Voice audition - pace.bat.** Round two for the voice: as he sounds now, quicker, quicker and steadier, and brisk by direction.
+
+## 0.33.1 - Sets up once (2026-11-28)
+### Fixed
+- **The red pip errors when starting Jarvis.** Two of Jarvis's parts each want a different version of the same package (onnxruntime), so every start installed one version, then the other, and printed two red errors. Nothing was broken, but it was slow and alarming. Packages are now installed once; later starts skip that step. You'll see the errors one last time on the first start after this update.
+### Added
+- **Repair Jarvis setup.bat.** Installs the packages again from scratch, for when Jarvis says a part isn't installed.
+
+## 0.33.0 - Quiet line (2026-11-28)
+### Changed
+- **No more red "Critical" block.** Overdue work no longer turns Jarvis red. On the standby screen it is one quiet line under the clock: a small red mark, the thing's name, and since when ("PHYS 152 Assignment 5 · Overdue since Wed 8 pm").
+- **Red on the orb now means a problem with Jarvis himself.** It glows red (with the word "Problem") only while a part of Jarvis is down.
+
+## 0.32.0 - His voice (2026-11-28)
+### Added
+- **Expressive voice.** A new switch in Controls > Keys, beside Cloud hearing. On: Jarvis speaks with ElevenLabs' expressive model (Eleven v4 Turbo), the take you picked at the audition. Off (the default): the plain, fast model as before. If the expressive voice can't be reached when a reply starts, he speaks that reply with the plain voice instead of going quiet. At the audition on your laptop the expressive voice started sooner (about 0.21 s against 0.32 s).
+
+## 0.31.0 - Voice audition (2026-11-28)
+### Added
+- **Voice audition.bat.** Plays five Jarvis lines four ways so you can pick his voice by ear: today's voice, today's voice with more movement, the expressive model (Eleven v4 Turbo) reading the same words, and v4 Turbo with performance directions. Nothing in Jarvis changes. It uses about 1,500 characters of ElevenLabs credit, keeps the clips in the Jarvis folder under `audition`, and saves the timings to `reports/voice-audition.txt`.
+
+## 0.30.0 - Good company (2026-11-28)
+### Changed
+- **Jarvis holds a conversation.** He now has two gears: brisk when you ask for something, and company when you're talking. When talking he follows the thread ("and the second one?" means what you were just on), shows he heard you, may ask one specific follow-up, gives a view when asked, and can run to two or three sentences. He carries twice as much of the conversation (12 exchanges, was 6).
+- **A coach when you want one.** With a goal, a slump or a decision he listens first, asks one open question, names what you actually did, offers rather than prescribes, and holds you to your own word once.
+### Fixed
+- **Finding things in Class Content.** "MATH 133 PPS 8" was reported missing while it sat in Tests & Exams > Practice Problem Sets. Jarvis now looks up to four folders down, reads "PPS8" as PPS 8, opens the questions before the solutions, and when nothing matches he offers the closest names instead of saying it isn't there.
+
+## 0.29.3 - Asks once (2026-11-27)
+### Changed
+- **He doesn't ask the same "which one?" twice.** When Jarvis has to ask what you meant ("which headphones?") and you tell him, that now holds for the whole conversation, not just the next few turns. He also asks, in the same breath as doing it, whether to keep it for good ("Shall I take 'my headphones' to mean the Q30 from now on?"). Nothing is saved long-term without your yes.
+- **A clearer test for what is worth remembering:** would he have to ask you again, or get it wrong again, next week? One-off details of a request are not kept.
+- **"Sir" less often.** About one reply in three, in the places it belongs, instead of on nearly every line.
+- **Writing the voice can perform.** Jarvis now writes with pauses, changing sentence shapes, the important word last and the odd one-word reaction, so the current voice has more to work with. The research and the plan for a more expressive voice model are in JARVIS_RESEARCH_VOICE_EXPRESSION.md.
+
+## 0.29.2 - Opens in front (2026-11-27)
+### Fixed
+- **Files and apps opening underneath the hub.** With no monitor the hub fills the laptop's screen, and whatever Jarvis opened came up behind it, because Windows doesn't let a background program put a window in front of the one you're using. Jarvis now finds the window he just opened and lifts it over the hub. This covers files (work_on), applications, the sign-in windows and arranged windows.
+
+## 0.29.1 - Finds it first (2026-11-27)
+### Fixed
+- **Canvas said "sign in" right after you signed in.** The sign-in was being kept; the search was then stopped by a part of one course you aren't allowed to open (a switched-off tab), which Jarvis read as "signed out". He now tells the two apart and skips that part.
+- **"Assignment 2.3 for drawing and sketching" went to Canvas.** Jarvis now looks in your Class Content folder first, finds work when you don't name the course, and reads 2.3 as one number (before, 2.1 and 2.3 looked the same to him).
+- **His voice going quiet mid-sentence.** Opening a file, starting the browser and refreshing the hub each froze Jarvis for 1.5 to 3.5 s while he was talking. They no longer do.
+
+## 0.29.0 - Stays signed in (2026-11-27)
+### Changed
+- **Canvas sign-in that lasts, through the browser.** USask doesn't allow access tokens, so Jarvis now keeps the browser sign-in himself. When Canvas needs you, a sign-in window opens; you sign in as usual; the window closes by itself the moment Canvas recognises you, and Jarvis carries on with what you asked. He then keeps that sign-in (encrypted, readable only by your Windows account on that laptop) and puts it back whenever his browser starts, so it survives closing the window and restarting Jarvis. He never reads what you type: he only checks whether Canvas answers as you yet.
+- The Canvas key row from 0.28.1 is now optional (under "Add a service"), since USask has no tokens to put in it.
+
+## 0.28.1 - Canvas key (2026-11-27)
+### Added
+- **Canvas with a key, so the connection lasts.** The sign-in in Jarvis's browser never survived its window closing: Chrome kept none of it (the cookie store on Laptop A held no sign-in cookies at all), so every Canvas request failed and asked you to sign in again. Controls > Keys now has a Canvas row. Paste an access token you make in Canvas (Account > Settings > New access token) once, and Jarvis asks Canvas directly from then on, with no browser and nothing to sign in to. It is also several seconds faster per request. The key is only ever sent to Canvas itself, and Jarvis still only reads.
+
+## 0.28.0 - In the room (2026-11-25)
+### Added
+- **Jarvis stays quiet when you are not talking to him.** After you speak to him he keeps listening for a few seconds, and until now he answered whatever he heard, including other people in the room. When the words are plainly for someone else he now says nothing, and it doesn't become part of your conversation.
+- **"Connect to my Wonderboom."** He can connect, disconnect and list Bluetooth speakers and headphones that are already paired with your laptop, and checks that Windows really connected. Pairing a new device is still done in Windows. `Bluetooth check.bat` shows what he can see. This part has not run on a real laptop yet.
 
 ## 0.27.3 - Speaks first (2026-11-23)
 ### Fixed
@@ -443,7 +857,7 @@ From Laptop B's own logs and review recording of 2026-11-22 (67 things heard, 25
 - Web windows: Jarvis can put a live web page (a search, a doc, a site) in a glass window on the Stage, and a "tabs" window holds a few pages with a small tab row you click or arrow through, like Huw's. Click one to open the page full size, with Open in browser and Close (Esc closes it).
 - A page that can't be shown inside the hub becomes a clean card: WEB // the site, the page's title and its address; clicking it opens the page in your normal browser.
 - In the desktop app, sites that usually refuse to be shown inside another page (Google, GitHub, Canvas) can be shown in web windows, and pages you sign in to stay signed in, in the hub's own browser profile (`%LOCALAPPDATA%\JarvisHub\webprofile`), kept apart from your everyday Chrome. Delete that folder to sign out of everything. (Built from Microsoft's documentation and not yet run on Windows.)
-- A map window: ask "show me where my lab is" (or "show me the map") and a dark campus map opens on the Stage with today's places, the route between them, the next place lit and labelled, and one line under it like "Next: CHEM 142 lab 4 · Thorvaldson 173 · 1:30 pm". Without internet the map is a simple campus sketch, clearly marked "Schematic · approximate"; with internet it uses real map tiles (© OpenStreetMap contributors © CARTO).
+- A map window: ask "show me where my lab is" (or "show me the map") and a dark campus map opens on the Stage with today's places, the route between them, the next place lit and labelled, and one line under it like "Next: CHEM 142 lab 4 · Thorvaldson 130 · 1:30 pm". Without internet the map is a simple campus sketch, clearly marked "Schematic · approximate"; with internet it uses real map tiles (© OpenStreetMap contributors © CARTO).
 - Controls › What Jarvis can do: every tool on the six rungs of the reach ladder (your data, app APIs, local tools, app automation, Claude agents, computer use), with what each can read and write, whether it's connected, needs sign-in, is paused in game mode or is off, when it was last used, and an on/off switch.
 - The allowed folders are an editable list (Documents, Desktop, Class Content, Class Management and Jarvis Workspace to start). System folders, AppData and whole drives are refused. Also there: app scopes (Fusion set up; Office and VS Code not yet), your standing permissions with Revoke, and cost caps for Claude tasks ($1 per task and $5 per day, both editable).
 - Claude tasks on the Stage: a CLAUDE // TASK window with the time it has run, the goal (or Fusion's view once there's something to see), the step it's on and the cost so far. Hover or focus shows Stop and Open.

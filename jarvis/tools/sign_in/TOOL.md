@@ -19,7 +19,8 @@ Open a site's sign-in page in a window of its own on Laptop B (the Jarvis browse
 can sign in himself: password, saved passwords and MFA are his, and Jarvis isn't attached to that window. When he
 closes it, Jarvis is told and carries on with what he asked.
 
-When to use: a tool said a site needs him to sign in (call this in the same turn, don't ask first), or he says
+When to use: he said yes to opening a sign-in window after a tool reported the site needs one, or he says
 "log into Canvas for me" / "connect my Google".
-When not to use: to sign in on his behalf (never type passwords); when a tool already works.
+When not to use: by yourself when a tool says a sign-in is needed: ask him first, a window opening unasked is an
+interruption (his rule, 29 Nov). Never to sign in on his behalf (never type passwords); not when a tool already works.
 Cost and speed: instant. Say one line, like "Canvas's sign-in is open; close the window when you're done."

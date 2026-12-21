@@ -16,12 +16,14 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import re
 import time
 from collections import deque
 from dataclasses import dataclass
 from typing import Any
 
 from jarvis.voice import pace
+from jarvis.voice.delivery import strip as strip_directions
 from jarvis.voice.frames import (
     EndFrame,
     FillerFrame,
@@ -116,6 +118,8 @@ class VadProcessor(FrameProcessor):
             self._quiet_ms = 0.0
             if not self._speaking:
                 self._speaking, self._stopped = True, False
+                if s.barge is not None and s.barge["turn"] != s.responding:
+                    s.barge = None       # left over from an answer that has ended since: this is a new moment
                 if s.responding is not None and s.barge is None:  # barge-in: he talks while Jarvis answers
                     if s.config.barge_in_mode == "confirm":
                         # Not yet: a fan, a cough or "mm-hmm" must not throw away the answer. Duck at once if he's
@@ -150,16 +154,17 @@ class VadProcessor(FrameProcessor):
                     b["ducked"] = True
                     s.set_duck(True)  # clearly talking: quieter at once (and again after a pause)
                     s.recorder.note(b["turn"], "ducks", int(s.recorder.get_note(b["turn"], "ducks", 0)) + 1)
-                enough = pace.YIELD_AFTER_MS if b.get("early") else s.config.barge_confirm_ms
-                if s.bot_speaking and b["speech_ms"] >= enough:
+                if s.bot_speaking and b["speech_ms"] >= self._enough(b):
                     turn = s.take_barge()
                     if turn is not None and b.get("early"):
                         s.recorder.note(turn, "gave_way", True)   # he had more to say: Jarvis started too soon
                     if turn is not None:
+                        s.recorder.note(turn, "cut_by", "talking")
                         await self.push_frame(InterruptionFrame(turn_id=turn))
             else:
                 b["quiet_ms"] += s.config.frame_ms
-                if b["quiet_ms"] >= s.config.barge_quiet_ms:  # a cough, an "mm-hmm", an echo: back to full volume
+                if b["quiet_ms"] >= s.config.barge_quiet_ms and (b["speech_ms"] or b.get("ducked")):
+                    # a cough, an "mm-hmm", an echo: back to full volume (said once, not with every frame)
                     b["speech_ms"] = 0.0  # it has to be continuous talking to stop him (v0.11.2: some push-back)
                     b["ducked"] = False
                     s.set_duck(False)  # the final transcript decides whether it was a question (router)
@@ -181,6 +186,26 @@ class VadProcessor(FrameProcessor):
                 await self.push_frame(VADUserStoppedSpeakingFrame(turn_id=s.user_turn))
 
 
+    def _enough(self, b: dict) -> float:
+        """How much unbroken talking over Jarvis stops him, given what has been heard of it so far.
+
+        Hearing round 1 (21 Dec): the sound alone used to decide (a second of it), so a long laugh or a stretch of
+        his own echo stopped him while "Jarvis, stop" did not. Now the words weigh in: a real word shortens the wait,
+        words that are only listener noises or Jarvis's own never stop him, and sound with no words at all has to
+        go on much longer (the fail-safe for a speech model that hears nothing)."""
+        s = self.session
+        if b.get("early"):
+            return pace.YIELD_AFTER_MS
+        if not s.config.barge_words:
+            return s.config.barge_confirm_ms
+        heard = getattr(s, "heard_so_far", "")
+        if not normalize(heard):
+            return max(s.config.barge_confirm_ms, s.config.barge_unheard_ms)
+        if meant_words(heard, s.speaking_text) >= 1:
+            return min(s.config.barge_confirm_ms, s.config.barge_word_ms)
+        return float("inf")
+
+
 class TurnProcessor(FrameProcessor):
     """Smart Turn v3: once the VAD stops, is the turn really over? If not, wait for more speech (with a cap)."""
 
@@ -191,6 +216,7 @@ class TurnProcessor(FrameProcessor):
         self._timeout = incomplete_timeout_ms
         self._limit = incomplete_timeout_ms   # how long this pause may last (pace.patience_ms decides, v0.27.0)
         self._held: tuple[str, str] | None = None   # (turn, why): waiting after a "finished" verdict
+        self._held_text = ""                        # the words that verdict was made on
 
     async def process_frame(self, frame: Frame) -> None:
         if isinstance(frame, InputAudioRawFrame):
@@ -199,6 +225,7 @@ class TurnProcessor(FrameProcessor):
             await self.push_frame(frame)
             if self._waiting_ms is not None and frame.turn_id:
                 self._waiting_ms = 0.0 if speech else self._waiting_ms + self.session.config.frame_ms
+                self._caught_up(frame.turn_id)
                 if self._waiting_ms >= self._limit:
                     await self._complete(frame.turn_id)
             return
@@ -229,10 +256,30 @@ class TurnProcessor(FrameProcessor):
                 else:
                     self._waiting_ms, self._limit = 0.0, wait
                     self._held = (frame.turn_id, why) if done else None
+                    self._held_text = getattr(self.session, "heard_so_far", "")
                     if not done:
                         await self.push_frame(TurnIncompleteFrame(turn_id=frame.turn_id))
             return
         await super().process_frame(frame)
+
+    def _caught_up(self, turn_id: str) -> None:
+        """The words lag the sound. A pause judged "mid-sentence" on the words so far ("...assignment four for") is
+        judged again when the rest arrives ("...for comp sci"): if they now end the sentence, the long wait is cut
+        to the ordinary one. 29 Nov: two of three turns waited 1.6 s this way with nothing more to come. Only ever
+        shortens, and only a wait that was for a mid-sentence word."""
+        if self._held is None or self._held[1] != "holder" or not self.session.config.patience:
+            return
+        text = getattr(self.session, "heard_so_far", "")
+        if text == self._held_text:
+            return
+        self._held_text = text
+        wait, why = pace.patience_ms(text, smart_done=True, scale=getattr(self.session, "pace_scale", 1.0))
+        if why != "holder" and wait < self._limit:
+            self._limit, self._held = wait, (turn_id, why)
+            rec = self.session.recorder
+            rec.note(turn_id, "end_why", why)
+            rec.note(turn_id, "end_wait_ms", int(max(wait, self._waiting_ms or 0.0)))
+            rec.note(turn_id, "caught_up", 1)
 
     async def _complete(self, turn_id: str) -> None:
         self._waiting_ms, self._held = None, None
@@ -245,14 +292,44 @@ class TurnProcessor(FrameProcessor):
 BACKCHANNELS = frozenset({
     "mm", "mhm", "mmhm", "mmhmm", "hmm", "hm", "uh", "uhhuh", "huh", "um", "umm", "er", "erm", "ah", "oh",
     "yeah", "yep", "yup", "okay", "ok", "right", "alright", "sure", "cool", "nice", "wow", "jarvis", "hey",
+    "thanks", "thank", "cheers",
 })
 
 
 def meant_words(heard: str, speaking: str) -> int:
     """How many words in what the mic heard are really him: not listener noises, not Jarvis's own words leaking
-    back through the speakers (echo the canceller missed)."""
-    own = set(normalize(speaking).split())
-    return sum(1 for w in normalize(heard).split() if w not in BACKCHANNELS and w not in own)
+    back through the speakers (echo the canceller missed).
+
+    Hearing round 1 (21 Dec): his echo comes back as runs of what he said, in order, so a word counts as echo when
+    it sits next to its neighbour the way it does in Jarvis's sentence ("Thursday at", "at noon"). Before, any word
+    Jarvis had used at all was struck out, and a long answer uses most small words: of "can you hear me" only two
+    words were left. When most of what was heard is such runs, all of it is echo (the speech model garbles a word
+    or two of it: "one B" comes back as "won be")."""
+    own = normalize(speaking).split()
+    said = normalize(heard).split()
+    pairs = set(zip(own, own[1:], strict=False))
+    run = [False] * len(said)
+    for i in range(len(said) - 1):
+        if (said[i], said[i + 1]) in pairs:
+            run[i] = run[i + 1] = True
+    his = [i for i, w in enumerate(said) if w not in BACKCHANNELS]
+    if his and sum(run[i] for i in his) / len(his) >= 0.6:
+        return 0
+    known = set(own)
+    # the first and last word heard have a neighbour missing (the speech model is still catching up): one of
+    # Jarvis's words there gets the benefit of the doubt
+    edge = {i for i in (0, len(said) - 1) if said and said[i] in known}
+    return sum(1 for i in his if not run[i] and i not in edge)
+
+
+# "Wait", "hold on", or just his name, said over Jarvis: stop talking and listen. Nothing is said back (hearing
+# round 1, 21 Dec: on 19 Dec he said "Jarvis Jarvis" over an answer to stop it, and it was thrown away as echo).
+_HOLD = re.compile(r"^(?:(?:wait|hold on|hang on)(?: (?:wait|hold on|hang on))*(?: a (?:sec|second|minute|moment))?"
+                   r"|(?:one|just a) (?:sec|second|moment|minute)|excuse me|jarvis(?: jarvis)*)$")
+
+
+def holds(heard: str) -> bool:
+    return bool(_HOLD.match(normalize(heard)))
 
 
 ANSWERS = frozenset({"yes", "yeah", "yep", "yup", "sure", "okay", "ok", "no", "nope", "nah", "please", "go", "do",
@@ -266,7 +343,10 @@ def answers_him(heard: str, speaking: str) -> bool:
     if not speaking.rstrip().endswith("?"):
         return False
     words = normalize(heard).split()
-    return 0 < len(words) <= 5 and any(w in ANSWERS for w in words)
+    if not 0 < len(words) <= 5:
+        return False
+    # "the older one" to "...shall I open the newer one?": no yes or no in it, but a word that is his (21 Dec)
+    return any(w in ANSWERS for w in words) or meant_words(heard, speaking) >= 1
 
 
 PREROLL_MS = 600.0
@@ -309,6 +389,7 @@ class SttProcessor(FrameProcessor):
             self._put(frame)
             return
         if isinstance(frame, UserStoppedSpeakingFrame):
+            self.session.finalizing = frame.turn_id   # his words for this turn are on their way (see talker hold)
             self._put((frame, self.session.clock()))
             return
         await super().process_frame(frame)
@@ -367,7 +448,11 @@ class SttProcessor(FrameProcessor):
                 log.warning("voice.hearing_slow", extra={"turn": frame.turn_id, "pct": pct, "free_mb": mem[0],
                                                           "mem_pct": mem[1]})
         self._work_s = self._audio_s = 0.0
-        await self.push_frame(TranscriptionFrame(text=final, turn_id=frame.turn_id))
+        try:
+            await self.push_frame(TranscriptionFrame(text=final, turn_id=frame.turn_id))
+        finally:
+            if s.finalizing == frame.turn_id:
+                s.finalizing = None
 
 
 class RouterProcessor(FrameProcessor):
@@ -386,12 +471,13 @@ class RouterProcessor(FrameProcessor):
     async def process_frame(self, frame: Frame) -> None:
         if isinstance(frame, InterimTranscriptionFrame):
             s = self.session
-            # while Jarvis is still thinking, real words mean a new question at once; while he speaks it takes
-            # ~1 s of continuous talking (VAD), so he doesn't stop for every word (his ask, v0.11.2)
-            if (s.barge is not None and not s.bot_speaking
-                    and meant_words(frame.text, s.speaking_text) >= s.config.barge_min_words):
+            # While Jarvis is still thinking, real words mean a new question at once. While he speaks they count
+            # too (hearing round 1, 21 Dec): a command, "wait" or his name at once, two real words as soon as they
+            # are heard. Before, only ~1 s of unbroken sound stopped him then (v0.11.2), and words never did.
+            if s.barge is not None and self.cuts_in(frame.text, speaking=s.bot_speaking):
                 turn = s.take_barge()
                 if turn is not None:
+                    s.recorder.note(turn, "cut_by", "words")
                     await self.push_frame(InterruptionFrame(turn_id=turn))
             res = self.router.route(frame.text)
             self._last = (frame.text, res)
@@ -423,16 +509,26 @@ class RouterProcessor(FrameProcessor):
                 sess.debug.heard(turn, frame.text)
             if sess.barge is not None:  # he finished talking over Jarvis before it counted as a barge-in
                 over_his_voice = sess.bot_speaking and sess.responding == sess.barge["turn"]
-                real = not over_his_voice and meant_words(frame.text, sess.speaking_text) >= sess.config.barge_min_words
+                real = self.cuts_in(frame.text, speaking=over_his_voice)
                 if real or answers_him(frame.text, sess.speaking_text):
                     old = sess.take_barge()  # the words came late: it was a real question (or his answer) after all
                     if old is not None:
+                        sess.recorder.note(old, "cut_by", "words")
                         await self.push_frame(InterruptionFrame(turn_id=old))
                     sess.responding = turn
+                    sess.cut_turn = turn
                 else:  # noise, "mm-hmm", or his own echo: the answer carries on
                     sess.barge = None
                     sess.set_duck(False)
                     sess.dropped_turns.add(turn)
+            if sess.cut_turn == turn and holds(frame.text):
+                # "wait", "hold on", "Jarvis": he stopped Jarvis and said nothing else. Jarvis goes quiet and listens;
+                # a reply here would be Jarvis talking again when he was just asked not to.
+                sess.cut_turn = None
+                await self.push_frame(T0RoutedFrame(intent="hold", turn_id=turn))   # the talker drops its early start
+                sess.finish_turn(turn, held=True)
+                await sess.show_orb()
+                return
             if turn in self.session.dropped_turns:  # only noise or "mm-hmm" over Jarvis: not a question
                 self.session.dropped_turns.discard(turn)
                 self.session.finish_turn(turn, dropped=True)
@@ -453,8 +549,38 @@ class RouterProcessor(FrameProcessor):
             return
         await super().process_frame(frame)
 
+    def cuts_in(self, heard: str, *, speaking: bool) -> bool:
+        """Is what he said over Jarvis meant for Jarvis? A quick command, "wait", "hold on" or his name; or enough
+        real words (not listener noises, not Jarvis's own words coming back through the speakers). ``speaking``:
+        Jarvis's voice is still playing, where before 21 Dec no words counted at all."""
+        s = self.session
+        if speaking and not s.config.barge_words:
+            return False
+        said = normalize(heard).split()
+        if not said:
+            return False
+        own = set(normalize(s.speaking_text).split())
+        res = self.router.route(heard)
+        if speaking and ((res is not None and res.intent != "preclose") or holds(heard)):
+            # "thanks" over him is a listener noise; anything else the router knows is a command, and so is "wait"
+            # or his name. One made only of words Jarvis is saying right now is more likely his echo.
+            return not all(w in own for w in said)
+        return meant_words(heard, s.speaking_text) >= s.config.barge_min_words
+
     async def _fire(self, res: RouteResult, turn: str, *, on_partial: bool) -> None:
         s = self.session
+        if s.barge is not None:
+            # a command said over Jarvis ("stop", "what time is it"): it used to fire while he carried on talking,
+            # and its own reply was thrown away as belonging to no turn (21 Dec)
+            if res.intent == "preclose" or s.barge["turn"] != s.responding:
+                s.barge = None
+                s.set_duck(False)
+            else:
+                old = s.take_barge()
+                if old is not None:
+                    s.recorder.note(old, "cut_by", "command")
+                    await self.push_frame(InterruptionFrame(turn_id=old))
+                s.responding = turn
         s.recorder.mark(turn, "route")
         s.recorder.kind(turn, "t0")
         s.recorder.note(turn, "intent", res.intent)
@@ -525,11 +651,11 @@ class TtsProcessor(FrameProcessor):
             except Exception:  # the voice service is down: show the answer instead of hanging on "thinking"
                 self._ctx = None
                 log.warning("voice.tts_unavailable", extra={"turn": frame.turn_id})
-                await s.emit("caption.show", {"text": frame.text.strip(), "ttl_ms": 8000})
+                await s.emit("caption.show", {"text": strip_directions(frame.text).strip(), "ttl_ms": 8000})
                 s.finish_turn(frame.turn_id, tts_failed=True)
                 await s.show_orb()
                 return
-            s.spend.record_tts(s.config.tts_model, len(frame.text))
+            s.spend.record_tts(s.config.tts_model, len(strip_directions(frame.text)))
             return
         if isinstance(frame, LLMFullResponseEndFrame):
             if self._ctx is not None and self._ctx.turn_id == frame.turn_id:

@@ -40,3 +40,6 @@ settings.json
 
 # Laptop A pairing hand-off (holds a token; made and deleted by the Laptop A scripts)
 *.pairing
+
+# A test run on Linux once wrote Jarvis's Windows data folder here as a literal name (v0.36.0 to v0.38.0)
+C:*

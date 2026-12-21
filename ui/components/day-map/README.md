@@ -2,7 +2,7 @@
 
 The hero of the `map` window (REACH §5.2): today's places on the USask campus with the route between them, close to
 Huw's map look. Dark land, faint roads, an ice route, the pin it leads with brighter and the only one labelled, and
-one supporting line under it ("Next: CHEM 142 lab 4 · Thorvaldson 173 · 1:30 pm"). No buttons, no motion.
+one supporting line under it ("Next: CHEM 142 lab 4 · Thorvaldson 130 · 1:30 pm"). No buttons, no motion.
 
 - **Data:** `window.data` of a `map` window (`contracts/map.schema.json`): `places` (lat/long), `stops` (the day's
   items with a place, in time order), `start` (where the route starts: his residence) and optional `focus` (what he

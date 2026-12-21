@@ -24,11 +24,9 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-
-from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import JSONResponse
 
 STATES = ("starting", "live", "waiting", "down", "off")
 WHY = {   # the voice program's reasons, as words for the hub
@@ -80,8 +78,11 @@ def note(text: str) -> None:
 
 
 class VoiceHost:
-    def __init__(self, root: Path, *, command: list[str] | None = None, restart_s: tuple[float, ...] = RESTART_S) -> None:
+    def __init__(self, root: Path, *, command: list[str] | None = None, restart_s: tuple[float, ...] = RESTART_S,
+                 woke: bool = False, on_woke: Callable[[], None] | None = None) -> None:
         self.root = Path(root)
+        self.on_woke = on_woke   # v0.63.0: "hey Jarvis" heard by its voice program (a warm hub shows its window)
+        self._woke = woke   # the hub was opened by "hey Jarvis" (the background listener): the first voice starts awake
         self._command = command
         self._restart_s = restart_s
         self._proc: subprocess.Popen | None = None
@@ -113,6 +114,9 @@ class VoiceHost:
                 self._set("off", reason="missing")
                 return False
             command = [exe, "-u", "-m", "jarvis.voice.client", "--hosted"]
+            if self._woke:   # once: he said his name at this laptop, so the voice is here and already listening
+                self._woke = False
+                command += ["--take", "--awake"]
         return self._spawn(command)
 
     def take(self) -> bool:
@@ -180,6 +184,13 @@ class VoiceHost:
                 parts = line[3:].split()
                 state = parts[0] if parts else ""
                 detail = parts[1] if len(parts) > 1 else ""
+                if state == "woke":
+                    if self.on_woke is not None:
+                        try:
+                            self.on_woke()
+                        except Exception:  # noqa: BLE001, S110 - showing the window is a nicety; the voice carries on
+                            pass
+                    continue
                 if state == "live":
                     self._tries, self.said = 0, ""
                     self._set("live")
@@ -209,6 +220,12 @@ class VoiceHost:
 def router(app_state: Any, *, demo: bool = False):
     """GET /api/voicehost (this laptop's voice: live, waiting for its turn, down, off) and POST /api/voicehost/take
     ("Talk here"). The host is attached to the app's state by app.py when the hub starts it."""
+    # v0.50.1: the web framework is loaded here, not at the top of the file, so app.py can start the voice program
+    # before it is loaded (a second or more of a cold start). global: the routes' type hints are read by name.
+    global APIRouter, HTTPException, Request, JSONResponse  # noqa: PLW0603
+    from fastapi import APIRouter, HTTPException, Request  # noqa: PLC0415
+    from fastapi.responses import JSONResponse  # noqa: PLC0415
+
     api = APIRouter()
 
     def host() -> VoiceHost | None:

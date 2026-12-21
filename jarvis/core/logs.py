@@ -46,6 +46,16 @@ def clean(fields: dict) -> dict:
     return out
 
 
+def exit_code(exc: BaseException | None) -> int | None:
+    """The number an error carries, never its text: a process's exit code, a Windows or OS error number, an HTTP
+    status. On 13 Dec a research died as "ProcessError" and nothing said why; the exit code at least says how."""
+    for name in ("exit_code", "returncode", "winerror", "errno", "status_code"):
+        value = getattr(exc, name, None)
+        if isinstance(value, int) and not isinstance(value, bool):
+            return value
+    return None
+
+
 class JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         message = record.msg if isinstance(record.msg, str) and not record.args else None
@@ -60,6 +70,10 @@ class JsonFormatter(logging.Formatter):
         line.update(clean(getattr(record, "jv", {}) or {}))
         if record.exc_info and record.exc_info[0] is not None:
             line["error"] = record.exc_info[0].__name__  # the class name only
+            if "code" not in line:   # v0.49.0: and its number, if it has one (exit code, Windows error, errno, HTTP status)
+                code = exit_code(record.exc_info[1])
+                if code is not None:
+                    line["code"] = code
         return json.dumps(line, separators=(",", ":"))
 
 
@@ -81,6 +95,8 @@ def setup_logging(log_file: Path | None, level: int = logging.INFO, stream: bool
         handler.setFormatter(JsonFormatter())
         root.addHandler(handler)
     root.setLevel(level)
+    for noisy in ("watchfiles", "watchfiles.main", "httpx", "httpx2", "httpcore"):   # v0.41.0: their info lines say nothing
+        logging.getLogger(noisy).setLevel(logging.WARNING)                          # the log may keep (C21) and fill it
     for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):  # no handlers of their own: everything goes through ours
         logging.getLogger(name).handlers.clear()
         logging.getLogger(name).propagate = True

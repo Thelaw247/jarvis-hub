@@ -166,7 +166,7 @@ def test_no_stage_window_is_a_quiet_no():
 
 def test_the_stage_options_on_the_command_line(monkeypatch):
     seen = {}
-    monkeypatch.setattr(app, "run_native", lambda url, mode, stage=None: seen.update(url=url, mode=mode, stage=stage) or True)
+    monkeypatch.setattr(app, "run_native", lambda url, mode, stage=None, **_kw: seen.update(url=url, mode=mode, stage=stage) or True)
     monkeypatch.setattr(app, "LocalHub", lambda port: SimpleNamespace(url="http://127.0.0.1:9", start=lambda: None, stop=lambda: None))
     app.main(["--strip", "--stage-screen", "1"])
     assert seen["stage"] == {"base": "http://127.0.0.1:9", "device": "A", "screen": 1}
@@ -211,3 +211,54 @@ def test_the_stage_setting_round_trips(client):
     assert bad["ok"] is False and client.get("/api/state").json()["settings"]["stage"] == "hub"
     client.post("/api/act", json={"action": "set", "target": "stage", "args": {"value": "window"}})
     assert client.get("/api/state").json()["settings"]["stage"] == "window"
+
+
+def test_the_hub_opens_on_the_monitor_he_is_not_using():
+    """v0.40.0: with two screens the hub goes to the one the mouse pointer isn't on; with one, where it always did."""
+    laptop = SimpleNamespace(x=0, y=0, width=1920, height=1200)
+    monitor = SimpleNamespace(x=1920, y=0, width=2560, height=1440)
+    small = SimpleNamespace(x=-1280, y=0, width=1280, height=720)
+    assert app.free_screen([laptop, monitor], (400, 300)) is monitor          # he is on the laptop screen
+    assert app.free_screen([laptop, monitor], (2500, 300)) is laptop          # he is on the monitor
+    assert app.free_screen([laptop, monitor, small], (400, 300)) is monitor   # of two free ones, the bigger
+    assert app.free_screen([laptop], (400, 300)) is None                      # one screen: nothing to choose
+    assert app.free_screen([laptop, monitor], None) is None                   # no pointer (not Windows)
+    assert app.free_screen([laptop, monitor], (99999, 99999)) is None         # a pointer on neither: don't guess
+    assert app.free_screen([laptop, monitor], (400, 300), index=0) is laptop  # --screen names one outright
+    assert app.placed(None, 1280, 800) == {}
+    assert app.placed(monitor, 1280, 800) == {"x": 1920 + 640, "y": 320, "width": 1280, "height": 800}
+    spot = app.placed(small, 1280, 800)                                       # a screen smaller than the hub: it still fits
+    assert spot["width"] <= 1280 * 0.94 and spot["height"] <= 720 * 0.9 and spot["x"] >= -1280 and spot["y"] >= 0
+
+
+def test_a_warm_hub_comes_up_on_his_name_once_and_a_showing_one_is_only_brought_forward(monkeypatch):
+    """v0.63.0: the background listener keeps the hub warm and hidden; his name (or the shortcut) shows it."""
+    api, hub = app.StageApi("A"), FakeWindow()
+    api._attach(hub, None)
+    monkeypatch.setitem(app.API, "api", api)
+    app._on_word("woke")
+    assert hub.calls == []                         # not hidden: his name doesn't pull a showing hub over his work
+    api._hidden = True
+    app._on_word("woke")
+    assert [c[0] for c in hub.calls] == ["show", "restore"] and api._hidden is False
+    hub.calls.clear()
+    app._on_word("show")                           # the shortcut, with the hub already up: just forward
+    assert [c[0] for c in hub.calls] == ["restore", "show"]
+    hub.calls.clear()
+    app._on_word("quit-if-hidden")                 # he can see it: it stays
+    assert hub.calls == []
+    api._hidden = True
+    app._on_word("quit-if-hidden")
+    assert [c[0] for c in hub.calls] == ["destroy"]
+
+
+def test_a_second_start_shows_the_hub_that_is_running_instead(monkeypatch):
+    from jarvis.voice import presence
+
+    asked = []
+    monkeypatch.setattr(presence, "hold", lambda *a, **k: None)          # someone holds the hub's mark
+    monkeypatch.setattr(presence, "ask", lambda ports, word: asked.append(word) or True)
+    monkeypatch.setattr(app, "LocalHub", lambda port: pytest.fail("started a second hub"))
+    monkeypatch.delenv("JARVIS_HUB_MODE", raising=False)
+    monkeypatch.delenv("JARVIS_HUB_AGAIN", raising=False)
+    assert app.main([]) == 0 and asked == ["show"]
